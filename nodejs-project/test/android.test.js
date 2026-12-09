@@ -99,3 +99,22 @@ test('Android: sing-box не открывает свой TUN, ядра не ск
     assert.ok(st.every((c) => !c.canInstall));
   } finally { Object.defineProperty(process, 'platform', desc); }
 });
+
+test('Android: Core.startDirect помечает подключение без запуска sing-box и чисто останавливается', async () => {
+  const { Core } = require('../lib/core');
+  const k = new Core({ dataDir: require('os').tmpdir(), appDir: require('path').join(__dirname, '..') });
+  const events = [];
+  k.on('started', (s) => events.push(['started', s.mixedPort, s.itemId]));
+  k.on('exit', () => events.push(['exit']));
+  const st = k.startDirect('srv1', 40555);
+  assert.equal(k.running, true);
+  assert.equal(k.state.running, true);
+  assert.equal(k.state.mixedPort, 40555);
+  assert.equal(k.state.itemId, 'srv1');
+  assert.equal(st.mixedPort, 40555);
+  assert.deepEqual(events[0], ['started', 40555, 'srv1']);
+  await k.stop();   // не должно пытаться убить процесс
+  assert.equal(k.running, false);
+  assert.equal(k.state.running, false);
+  assert.deepEqual(events[1], ['exit']);
+});

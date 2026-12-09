@@ -89,6 +89,15 @@ class Core extends EventEmitter {
     });
   }
 
+  // Android: ядро протокола (dnstt / Фотон / Нова) само слушает SOCKS на mixedPort, а TUN гонит в него hev —
+  // sing-box как фронтенд не нужен (Android запрещает ему netlink-сокет). Просто отмечаем «подключено».
+  startDirect(itemId, mixedPort) {
+    this.proc = { direct: true }; this.configJson = 'direct:' + itemId + ':' + mixedPort;
+    this.state = { running: true, itemId, mixedPort, apiPort: null, secret: '', since: Date.now() };
+    this.emit('started', this.state);
+    return this.status();
+  }
+
   /** Ядро уже работает с тем же конфигом (постоянный туннель): меняется только то, какой профиль считается подключённым */
   setItem(itemId) { if (this.state.running) this.state = { ...this.state, itemId }; }
 
@@ -103,6 +112,7 @@ class Core extends EventEmitter {
     }
     const p = this.proc;
     if (!p) return;
+    if (p.direct) { this._reset(); this.emit('exit', null); return; }   // Android: процесса нет, только состояние
     await new Promise((resolve) => {
       if (p.exitCode !== null || p.signalCode !== null) return resolve();
       const t = setTimeout(() => { try { p.kill('SIGKILL'); } catch { /* уже завершён */ } setTimeout(resolve, 1000); }, 3000);

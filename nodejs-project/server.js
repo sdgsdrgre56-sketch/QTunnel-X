@@ -1030,10 +1030,28 @@ function createApp({ dataDir, appDir = __dirname, token, core, pollMs = 1000, sy
       try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* временная папка */ }
     }
   }
+  // Android: sing-box и mihomo здесь запускаться не могут (Google запретил им netlink-сокет), поэтому фронтенд
+  // не поднимаем. Работают протоколы со своим локальным SOCKS: DNS-туннель (dnstt-client) и Фотон/Antohin/Нова
+  // (клиент крутится прямо в Node). hev (в приложении) гонит весь трафик телефона в этот SOCKS.
+  function androidSupported(item, ad) { return item.proto === 'dnstt' || !!(ad && ad.selfExe); }
+  async function startCoreAndroid(id, item) {
+    const ad = COREREG.adapterFor(item);
+    if (!androidSupported(item, ad)) throw new Error('На Android этот протокол недоступен: он работает через sing-box или mihomo, а их Android запускать не даёт (запрет netlink). На телефоне работают: DNS-туннель, Фотон, Antohin и Нова — выбери один из них.');
+    await inner.stop();
+    if (!innerPort) innerPort = await freePort();
+    const startInner = async () => { await ext.start(item, (deps.adapter || ((a) => a))(ad), { port: innerPort }); };
+    try { await startInner(); }
+    catch (e) { if (!/EADDRINUSE|address already in use|bind:/i.test(e.message)) throw e; innerPort = await freePort(); await startInner(); }
+    kore.startDirect(id, innerPort);   // помечаем «подключено» и через hook ctl('start', innerPort) наводим hev на этот порт
+    ipCache = { at: 0, v: null };
+    verifyConn(id).catch(() => {});
+  }
+
   async function startCore(id) {
     const item = store.server(id);
     if (!item) throw new Error('Сервер не найден');
     const set = store.data.settings;
+    if (ANDROID) { await startCoreAndroid(id, item); return; }
     if (set.tun && !(await sysp.isAdmin())) throw new Error('Режим TUN требует прав администратора: закрой Квазар и нажми «Перезапустить от администратора» вверху окна');
     const ad = COREREG.adapterFor(item);
     const common = { mixedPort: set.mixedPort, apiPort: set.apiPort, lan: set.lan, lanPort: set.lanPort, lanAuth: set.lanAuth !== false, lanDevice: set.lanDevice || '', lanPass: set.lanPass, adblock: set.adblock, tun: ANDROID ? false : set.tun, bigAds: set.bigAds, rules: set.rules || [], share: !!(set.share && set.share.on) };
