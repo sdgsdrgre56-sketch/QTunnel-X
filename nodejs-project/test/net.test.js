@@ -16,12 +16,19 @@ function makeCert() {
   return { key: fs.readFileSync(path.join(d, 'k.pem')), cert: fs.readFileSync(path.join(d, 'c.pem')) };
 }
 const listen = (srv) => new Promise((r) => srv.listen(0, '127.0.0.1', () => r(srv.address().port)));
+// Сервер, до которого тест ходит по имени localhost: Node 18 сначала пробует IPv6 (::1), Node 20+ — оба адреса.
+// Поэтому слушаем на обоих (:: c IPv4 внутри), а где IPv6 нет — как раньше на 127.0.0.1.
+const listenBoth = (srv) => new Promise((r) => {
+  const v4 = () => srv.listen(0, '127.0.0.1', () => r(srv.address().port));
+  srv.once('error', v4);
+  srv.listen({ port: 0, host: '::', ipv6Only: false }, () => { srv.removeListener('error', v4); r(srv.address().port); });
+});
 
 async function setup() {
   const c = makeCert();
   const https = require('node:https');
   const web = https.createServer(c, (req, res) => { res.end('203.0.113.77\n'); });
-  const webPort = await listen(web);
+  const webPort = await listenBoth(web);
   const seen = [];
   const proxy = net.createServer((s) => {
     let b = '';
@@ -68,7 +75,7 @@ test('прокси отказал — понятная ошибка; ответ 
   const e = await setup();
   try {
     const web2 = require('node:https').createServer(e.c, (q, r) => r.end('hello world'));
-    const p2 = await listen(web2);
+    const p2 = await listenBoth(web2);
     await assert.rejects(N.whatIsMyIp({ ca: e.c.cert, url: `https://localhost:${p2}/` }), /не IP/);
     web2.close();
     await assert.rejects(N.httpsGet('http://localhost/'), /https/);
