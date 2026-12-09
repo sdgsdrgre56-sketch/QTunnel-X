@@ -15,6 +15,8 @@ const { SysProxy } = require('./lib/sysproxy');
 const { portsFor } = require('./lib/serverconf');
 const REAL = require('./lib/reality');
 const UNINST = require('./lib/uninstall');
+const NOVAI = require('./lib/novainstall');
+const IP6 = require('./lib/ip6');
 const ALARM = require('./lib/alarm');
 const TUNE = require('./lib/tune');
 const { Secret } = require('./lib/secret');
@@ -24,9 +26,9 @@ const { installCore } = require('./lib/coreinstall');
 
 const UI_DIR = path.join(__dirname, 'ui');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8' };
-const TCP_PROTOS = new Set(['vless', 'trojan', 'anytls', 'shadowsocks', 'shadowtls', 'http', 'socks', 'naive', 'photon', 'antohin', 'sudoku', 'mieru', 'brook', 'restls', 'snell', 'tlsmirror', 'warp']);   // остальные (QUIC/UDP) пингуем через соседний TCP-порт того же сервера
+const TCP_PROTOS = new Set(['vless', 'trojan', 'anytls', 'shadowsocks', 'shadowtls', 'http', 'socks', 'naive', 'photon', 'antohin', 'nova', 'nova2', 'sudoku', 'mieru', 'brook', 'restls', 'snell', 'tlsmirror', 'warp']);   // остальные (QUIC/UDP) пингуем через соседний TCP-порт того же сервера
 const HOST_OK = /^[a-z0-9.\-:]{1,253}$/i;
-const PREF = ['vless', 'hysteria2', 'tuic', 'anytls', 'trojan', 'shadowtls', 'shadowsocks', 'http', 'socks', 'naive', 'warp', 'shadowquic', 'sudoku', 'dnstt', 'photon', 'antohin', 'mieru', 'brook', 'juicity', 'restls', 'snell', 'tlsmirror'];   // какой протокол брать у сервера по умолчанию
+const PREF = ['vless', 'hysteria2', 'tuic', 'anytls', 'trojan', 'shadowtls', 'shadowsocks', 'http', 'socks', 'naive', 'warp', 'shadowquic', 'sudoku', 'dnstt', 'photon', 'antohin', 'nova2', 'nova', 'mieru', 'brook', 'juicity', 'restls', 'snell', 'tlsmirror'];   // какой протокол брать у сервера по умолчанию
 const MAX_BATCH = 10, POOL = 3;
 const POPULAR = ['google.com', 'youtube.com', 'discord.com', 'api.telegram.org', 'github.com', 'cloudflare.com', 'www.instagram.com', 'x.com', 'www.facebook.com', 'www.reddit.com', 'chatgpt.com', 'claude.ai', 'store.steampowered.com', 'www.twitch.tv', 'www.tiktok.com', 'web.whatsapp.com'];   // чтобы сразу было с чем сравнить пинг
 
@@ -54,10 +56,18 @@ const ANDROID = !!process.env.QUASAR_ANDROID;   // Android-сборка: Node в
 
 function createApp({ dataDir, appDir = __dirname, token, core, pollMs = 1000, sysproxy, deps: deps0 = {}, onQuit, onElevate, appLog, autoFallback = false, quitGraceMs = 4000, idleQuitMs = 180000 } = {}) {
   const store = new Store(dataDir);
+  // Нова 2: к каждому уже добавленному профилю «Нова» — профиль «Нова 2» с теми же сервером, портом и ключами (один раз)
+  try {
+    const add = store.data.servers.filter((x) => x.proto === 'nova' && !x.via6Of && x.x && !store.data.servers.some((y) => y.proto === 'nova2' && y.host === x.host && y.port === x.port))
+      .map((x) => ({ proto: 'nova2', name: String(x.name || x.host).replace(/Нова$/, 'Нова 2'), host: x.host, port: x.port, group: x.group, x: { ...x.x, lanes: 3 } }));
+    for (const it of add) store.addServers([it], it.group);
+  } catch { /* не вышло — профиль появится после «Поставить «Нову»» */ }
   const tok = token || crypto.randomBytes(18).toString('base64url');
   const kore = core || new Core({ dataDir, appDir });
   const sysp = sysproxy || new SysProxy({ dataDir });
   if (ANDROID) {
+    // На телефоне смысл — весь трафик через VPN: при первом запуске TUN включён (дальше — как выберешь в настройках)
+    if (!store.data.settings.androidInit) { store.data.settings.androidInit = true; store.data.settings.tun = true; store.save(); }
     // Android: sing-box работает без TUN (локальный порт), а VpnService в приложении гонит весь трафик телефона в этот порт
     const ctl = (a, p) => { try { require('http').get(`http://127.0.0.1:${process.env.QUASAR_CTL}/tun/${a}?port=${p || 0}`, (r) => r.resume()).on('error', () => {}); } catch { /* приложение закрыто */ } };
     kore.on('started', (s) => { if (store.data.settings.tun) ctl('start', s.mixedPort); else ctl('stop'); });
@@ -187,7 +197,7 @@ function createApp({ dataDir, appDir = __dirname, token, core, pollMs = 1000, sy
       share: { ...(set.share || {}), waiting: !!shareInfo.waiting, busy: shareInfo.busy, ssid: shareInfo.ssid, pass: shareInfo.pass, error: shareInfo.error, log: shareInfo.log.slice(-20), supported: share.supported },
       appLog: appLog ? appLog().slice(-200) : [], setup: { singbox: coreJobs.singbox || null, ssh2: setupInfo.ssh2 },
       pingProg: { ...pingProg }, maskList: REAL.REALITY_CANDIDATES,
-      maskSites: store.data.maskSites, access: Object.keys(store.data.access || {}),
+      maskSites: store.data.maskSites, ip6: store.data.ip6 || {}, access: Object.keys(store.data.access || {}),
       deploy: {
         running: job.running, link: job.link,
         servers: job.servers.map((x) => ({ host: x.host, name: x.name, status: x.status, error: x.error, added: x.added, link: x.link, logs: x.logs.slice(-400) })),
@@ -303,6 +313,7 @@ function createApp({ dataDir, appDir = __dirname, token, core, pollMs = 1000, sy
     },
     'POST /api/cores/install': async ({ id }) => {
       if (!COREREG.CORES[id] || !COREREG.CORES[id].repo) throw new Error('Это ядро нельзя скачать автоматически');
+      if (ANDROID || process.platform === 'android') throw new Error('На Android ядра встроены в приложение: обнови приложение, чтобы получить новые версии');
       if (coreJobs[id] && coreJobs[id].status === 'run') throw new Error('Уже скачивается');
       coreJobs[id] = { status: 'run', msg: 'скачиваю…' };
       (deps.installCore || installCore)(id, { appDir, ...(deps.install || {}) })
@@ -394,6 +405,18 @@ function createApp({ dataDir, appDir = __dirname, token, core, pollMs = 1000, sy
       return stateView();
     },
     'POST /api/mask-sites': async ({ add, remove }) => { if (add) store.addMaskSite(add); if (remove) store.removeMaskSite(String(remove)); return stateView(); },
+    // Сервер переустановили, и его SSH-ключ стал другим: берём новый отпечаток по сохранённому паролю и запоминаем его (только по явному подтверждению в окне)
+    'POST /api/access/trust': async ({ host }) => {
+      host = String(host || ''); const acc = store.data.access[host];
+      if (!acc) throw new Error('Доступ к серверу не сохранён');
+      if (maint.running || job.running) throw new Error('Сейчас идёт установка или другая операция: дождись конца');
+      let pw = await secret.unprotect(acc.secret), fp = '';
+      const t = (deps.sshTransport || M.sshTransport)({ host, port: acc.port, username: acc.username || 'root', password: pw, onHostKey: (h) => { fp = h; } });
+      try { await t.run('true', () => {}); } finally { t.close(); pw = undefined; }
+      if (!fp) throw new Error('Сервер не показал свой ключ');
+      acc.fingerprint = fp; store.save();
+      return stateView();
+    },
     'POST /api/access/forget': async ({ host }) => { delete store.data.access[String(host || '')]; store.save(); return stateView(); },
     'GET /api/share/adapters': async () => ({ adapters: await share.adapters() }),
     'POST /api/share/start': async ({ via, adapter }) => {
@@ -455,7 +478,7 @@ function createApp({ dataDir, appDir = __dirname, token, core, pollMs = 1000, sy
       return { ok: true };
     },
     'POST /api/rename': async ({ id, host, name }) => { if (host) store.renameHost(String(host), name); else store.renameServer(String(id || ''), name); return stateView(); },
-    'POST /api/quit': async () => { if (onQuit) setTimeout(onQuit, 50); return { ok: true }; },
+    'POST /api/quit': async () => { console.log('Выключение: нажата кнопка выхода'); if (onQuit) setTimeout(onQuit, 50); return { ok: true }; },
     'POST /api/rules': async (p) => { store.addRule(p); await restartIfRunning(); return stateView(); },
     'POST /api/rules/delete': async ({ kind, value }) => { store.removeRule(kind, value); await restartIfRunning(); return stateView(); },
     'POST /api/sites': async ({ host }) => { store.addSite(host); return stateView(); },
@@ -526,7 +549,9 @@ function createApp({ dataDir, appDir = __dirname, token, core, pollMs = 1000, sy
         if (Object.values(ports).includes(port)) throw new Error(label + `порт SSH ${port} попадает в порты протоколов, выбери другой начальный порт`);
         const realitySni = String(x.realitySni || '').trim().toLowerCase();
         if (realitySni && !REAL.HOST_RE.test(realitySni)) throw new Error(label + 'неверный сайт для маскировки');
-        return { params: { host, port, username, password: x.password || undefined, privateKey: x.privateKey || undefined, name, domain: x.domain || undefined, email: x.email || undefined, ports, realitySni: realitySni || undefined, remember: !!x.remember, useWarp: !!x.useWarp },
+        const ip6in = String(x.ip6 || '').trim().replace(/^\[|\]$/g, '');
+        if (ip6in && !IP6.isPublic6(ip6in)) throw new Error(label + 'IPv6 неверный (пример: 2a01:4f9:c012::1)');
+        return { params: { ip6: ip6in || undefined, host, port, username, password: x.password || undefined, privateKey: x.privateKey || undefined, name, domain: x.domain || undefined, email: x.email || undefined, ports, realitySni: realitySni || undefined, remember: !!x.remember, useWarp: !!x.useWarp },
           rec: { host, name: name || host, status: 'wait', logs: [], error: '', added: 0, link: '' } };
       });
       const hostsAfter = new Set([...store.hosts(), ...tasks.map((t) => t.params.host)]);
@@ -564,6 +589,20 @@ function createApp({ dataDir, appDir = __dirname, token, core, pollMs = 1000, sy
               store.data.access[params.host] = { port: params.port, username: params.username, secret: await secret.protect(params.password), fingerprint: hostKey || undefined, at: Date.now() };
               store.save(); rec.logs.push('Доступ для «Тревоги» сохранён в зашифрованном виде');
             } catch (e) { rec.logs.push('Доступ сохранить не вышло: ' + e.message); }
+          }
+          // «Нова» ставится вместе с остальными; если не вышло, установка остальных протоколов от этого не страдает
+          if (deps.sshSession || !deps.deployServer) {
+            let ns = null;
+            try {
+              rec.logs.push('Ставлю «Нову»');
+              if (deps.sshSession) ns = await deps.sshSession(params.host);
+              else { const t = M.sshTransport({ host: params.host, port: params.port, username: params.username, password: params.password, privateKey: params.privateKey, expectedFingerprint: hostKey || undefined, sock: params.sock }); ns = { async run(sc) { const lines = []; await t.run(sc, (l) => lines.push(l)); return lines; }, close() { t.close(); } }; }
+              await novaOnHost(ns, params.host, undefined, (l) => rec.logs.push('  ' + l));
+            } catch (e) { rec.logs.push('«Нова» не поставилась: ' + e.message + '. Остальные протоколы работают; её можно поставить кнопкой в «Мои серверы»'); }
+            try {
+              if (params.ip6) { store.data.ip6 = store.data.ip6 || {}; store.data.ip6[params.host] = params.ip6; const n6 = syncIp6(params.host); store.save(); rec.logs.push(`IPv6 из формы: ${params.ip6}. Добавлено профилей: ${n6}`); }
+              else if (ns) { rec.logs.push('Узнаю IPv6 сервера'); await ip6OnHost(ns, params.host, (l) => rec.logs.push('  ' + l)); } } catch (e) { rec.logs.push('IPv6 не определён: ' + e.message + '. Можно нажать «IPv6 с сервера» в «Мои серверы»'); }
+            finally { try { ns && ns.close(); } catch { /* уже закрыта */ } }
           }
           rec.link = r.link; rec.status = 'ok'; okItems.push(...imp.items);
           rec.logs.push('Готово: протоколов в списке — ' + imp.items.length);
@@ -608,6 +647,103 @@ function createApp({ dataDir, appDir = __dirname, token, core, pollMs = 1000, sy
       if (!items.length) throw new Error('Нет серверов для ссылки');
       const link = M.packBundle({ name: host ? (items[0].group || host) : 'Мои серверы', host: host || '', items });
       return { link, count: items.length, hosts: new Set(items.map((x) => x.host)).size };
+    },
+    // «Нова»: поставить на сервер одним нажатием (по сохранённому SSH-доступу) и добавить профиль. Трогает только quasar-nova, /opt/quasar-nova и /etc/quasar/nova*.
+    'POST /api/nova/install': async ({ host, port }) => {
+      host = String(host || '');
+      if (maint.running || job.running) throw new Error('Сейчас идёт установка или другая операция: дождись конца');
+      if (!store.data.servers.some((x) => x.host === host)) throw new Error('Такого сервера нет в списке');
+      if (!store.data.access[host] && !deps.sshSession) throw new Error('Нужен сохранённый доступ к серверу (галочка «Запомнить доступ» при установке)');
+      const p = port ? Number(port) : undefined;
+      if (p !== undefined && (!Number.isInteger(p) || p < 1 || p > 65535)) throw new Error('Порт Новы: число от 1 до 65535');
+      if (p !== undefined && store.data.servers.some((x) => x.host === host && x.port === p && x.proto !== 'nova' && x.proto !== 'nova2')) throw new Error('Этот порт уже занят другим протоколом сервера, укажи другой');
+      startMaint('nova', host, async (log) => {
+        const session = await openSession(host);
+        try { await novaOnHost(session, host, p, log); return { ok: true }; } finally { session.close(); }
+      });
+      return stateView();
+    },
+    // «Нова» на все серверы сразу (где сохранён доступ). Ошибка на одном сервере не мешает остальным.
+    // IPv6 с сервера: узнать публичный IPv6 по сохранённому SSH-доступу и добавить двойников профилей на этом адресе
+    'POST /api/ip6/detect': async ({ host }) => {
+      host = String(host || '');
+      if (maint.running || job.running) throw new Error('Сейчас идёт установка или другая операция: дождись конца');
+      if (!store.data.servers.some((x) => x.host === host && !x.via6Of)) throw new Error('Такого сервера нет в списке');
+      if (!store.data.access[host] && !deps.sshSession) throw new Error('Нужен сохранённый доступ к серверу (галочка «Запомнить доступ» при установке)');
+      startMaint('ip6', host, async (log) => {
+        const session = await openSession(host);
+        try { await ip6OnHost(session, host, log); return { ok: true }; } finally { session.close(); }
+      });
+      return stateView();
+    },
+    // IPv6 вручную (из панели хостера), если на самом сервере он не настроен; пустое значение убирает
+    'POST /api/ip6/set': async ({ host, addr }) => {
+      host = String(host || ''); addr = String(addr || '').trim().replace(/^\[|\]$/g, '');
+      if (!store.data.servers.some((x) => x.host === host && !x.via6Of)) throw new Error('Такого сервера нет в списке');
+      store.data.ip6 = store.data.ip6 || {};
+      if (!addr) { delete store.data.ip6[host]; syncIp6(host); store.save(); return stateView(); }
+      if (!IP6.isPublic6(addr)) throw new Error('Это не публичный IPv6-адрес (пример: 2a01:4f9:c012::1)');
+      if (!IP6.isV4(host)) throw new Error('Сервер задан доменом: добавьте у домена AAAA-запись, отдельный адрес не нужен');
+      store.data.ip6[host] = addr; syncIp6(host); store.save();
+      return stateView();
+    },
+    // Включить заданный IPv6 на сервере (адрес из панели хостера) и проверить, что он выходит наружу
+    'POST /api/ip6/enable': async ({ host, addr, gateway }) => {
+      host = String(host || ''); addr = String(addr || '').trim().replace(/^\[|\]$/g, ''); gateway = String(gateway || '').trim();
+      if (maint.running || job.running) throw new Error('Сейчас идёт установка или другая операция: дождись конца');
+      if (!store.data.servers.some((x) => x.host === host && !x.via6Of)) throw new Error('Такого сервера нет в списке');
+      if (!IP6.isPublic6(addr)) throw new Error('Впиши публичный IPv6-адрес (пример: 2a0d:6c2:24:9f2::10), не шлюз');
+      if (gateway && !/^[0-9a-f:]+$/i.test(gateway)) throw new Error('Шлюз IPv6 неверный');
+      if (!IP6.isV4(host)) throw new Error('Сервер задан доменом: нужна AAAA-запись домена');
+      if (!store.data.access[host] && !deps.sshSession) throw new Error('Нужен сохранённый доступ к серверу');
+      startMaint('ip6', host, async (log) => {
+        const session = await openSession(host);
+        try {
+          const r = IP6.parseEnable(await session.run(IP6.enableScript(addr, gateway)));
+          for (const l of r.logs) log(l);
+          store.data.ip6 = store.data.ip6 || {}; store.data.ip6[host] = addr;
+          const n = syncIp6(host); store.save();
+          log(r.ok ? `IPv6 ${addr} включён и выходит наружу. Профилей добавлено: ${n}. Нажмите «Пинг»` : `Адрес ${addr} записан (профилей: ${n}), но наружу по IPv6 с сервера не выходит`);
+          return { ok: r.ok };
+        } finally { session.close(); }
+      });
+      return stateView();
+    },
+    'POST /api/ip6/detect-all': async () => {
+      if (maint.running || job.running) throw new Error('Сейчас идёт установка или другая операция: дождись конца');
+      const hosts = store.hosts().filter((h) => !store.data.servers.some((x) => x.host === h && x.via6Of) && (store.data.access[h] || deps.sshSession));
+      if (!hosts.length) throw new Error('Нет серверов с сохранённым доступом');
+      startMaint('ip6', 'все серверы', async (log) => {
+        let okN = 0, bad = 0;
+        for (const host of hosts) {
+          log(`— ${host}`); let session;
+          try { session = await openSession(host); await ip6OnHost(session, host, (l) => log('  ' + l)); okN++; }
+          catch (e) { bad++; log(`  ${host}: не вышло: ${e.message}`); }
+          finally { try { session && session.close(); } catch { /* уже закрыта */ } }
+        }
+        log(`Итог: опрошено ${okN}, не вышло ${bad}`);
+        return { ok: okN > 0 && bad === 0 };
+      });
+      return stateView();
+    },
+    'POST /api/nova/install-all': async () => {
+      if (maint.running || job.running) throw new Error('Сейчас идёт установка или другая операция: дождись конца');
+      const hosts = store.hosts().filter((h) => (store.data.own || []).includes(h) || store.data.access[h]);
+      if (!hosts.length) throw new Error('Нет серверов, поставленных Квазаром');
+      startMaint('nova', 'все серверы', async (log) => {
+        let okN = 0, bad = 0;
+        for (const host of hosts) {
+          if (!store.data.access[host] && !deps.sshSession) { log(`${host}: пропускаю, доступ не сохранён`); bad++; continue; }
+          log(`— ${host}`);
+          let session;
+          try { session = await openSession(host); await novaOnHost(session, host, undefined, (l) => log('  ' + l)); okN++; }
+          catch (e) { bad++; log(`  ${host}: не вышло: ${e.message}`); }
+          finally { try { session && session.close(); } catch { /* уже закрыта */ } }
+        }
+        log(`Итог: поставлено ${okN}, не вышло ${bad}`);
+        return { ok: okN > 0 && bad === 0 };
+      });
+      return stateView();
     },
     // Снять с сервера то, что поставил Квазар (службы quasar-*, папки /opt/quasar*, /etc/quasar, /var/lib/quasar). Чужие панели и программы не трогаем.
     'POST /api/uninstall': async ({ host, password, useWarp }) => {
@@ -674,7 +810,7 @@ function createApp({ dataDir, appDir = __dirname, token, core, pollMs = 1000, sy
   // Проверка после подключения: ядро запущено ещё не значит, что через сервер что-то открывается (UDP-протоколы часто режет провайдер)
   let connCheck = null, fbTried = [], fbNotes = [];
   const fbOn = () => !!autoFallback && store.data.settings.autoFallback !== false;
-  const FB_ORDER = ['vless', 'trojan', 'anytls', 'hysteria2', 'shadowsocks', 'shadowtls', 'tuic', 'http', 'naive', 'sudoku', 'shadowquic', 'photon', 'antohin', 'mieru', 'brook', 'juicity', 'restls', 'snell', 'tlsmirror', 'socks', 'warp'];
+  const FB_ORDER = ['vless', 'trojan', 'anytls', 'hysteria2', 'shadowsocks', 'shadowtls', 'tuic', 'http', 'naive', 'sudoku', 'shadowquic', 'photon', 'antohin', 'nova2', 'nova', 'mieru', 'brook', 'juicity', 'restls', 'snell', 'tlsmirror', 'socks', 'warp'];
   const UDP_PROTOS = new Set(['hysteria2', 'tuic', 'shadowquic', 'juicity', 'warp']);
   async function verifyConn(id) {
     const mine = connCheck = { id, status: 'run', ms: null, error: '', hint: '', logs: [], notes: fbNotes.slice() };
@@ -872,6 +1008,56 @@ function createApp({ dataDir, appDir = __dirname, token, core, pollMs = 1000, sy
     password = undefined;
     return { async run(script) { const lines = []; await t.run(script, (l) => lines.push(l)); return lines; }, close() { t.close(); } };
   }
+  // «Нова» на одном сервере: ставит службу, проверяет с этого компьютера, что порт открыт снаружи, а если нет — сама пробует следующие порты.
+  // IPv6 сервера: спросить у сервера и пересобрать «двойников» профилей
+  function syncIp6(host) {
+    const addr = (store.data.ip6 || {})[host];
+    store.data.servers = store.data.servers.filter((x) => !(x.via6Of === host));
+    if (!addr) return 0;
+    const twins = IP6.twinItems(store.data.servers, host, addr);
+    if (!twins.length) return 0;
+    store.addServers(twins, twins[0].group);
+    return twins.length;
+  }
+  async function ip6OnHost(session, host, log) {
+    const r = IP6.parse(await session.run(IP6.PROBE));
+    store.data.ip6 = store.data.ip6 || {};
+    if (r.none) { delete store.data.ip6[host]; syncIp6(host); store.save(); log('У сервера нет публичного IPv6 (его выдаёт хостер; на самом сервере он может быть выключен)'); return 0; }
+    store.data.ip6[host] = r.addr;
+    if (!IP6.isV4(host)) { store.save(); log(`IPv6 сервера: ${r.addr}. Сервер задан доменом, двойники не делаю: добавьте AAAA-запись домена`); return 0; }
+    const n = syncIp6(host);
+    log(`IPv6 сервера: ${r.addr}. Добавлено профилей: ${n}. Нажмите «Пинг»: отвечают те протоколы, что слушают IPv6 (часть слушает только IPv4)`);
+    return n;
+  }
+  async function novaOnHost(session, host, wanted, log) {
+    const prev = store.data.servers.find((x) => x.host === host && x.proto === 'nova');
+    const others = store.data.servers.filter((x) => x.host === host && x.proto !== 'nova' && x.proto !== 'nova2').map((x) => x.port);
+    const tried = []; let want = wanted || (prev && prev.port) || NOVAI.DEFAULT_PORT, r = null, reach = false;
+    // Порты по очереди: свой, потом те, что обычно открыты у хостеров, потом случайные высокие
+    const cands = [want, 443, 8443, 2053, 2083, 2087, 2096, 8880, 8080].filter((p, k, a) => a.indexOf(p) === k && !others.includes(p));
+    while (cands.length < 12) { const p = 20000 + Math.floor(Math.random() * 40000); if (!cands.includes(p) && !others.includes(p)) cands.push(p); }
+    for (let i = 0; i < cands.length; i++) {
+      if (maintStop) break;
+      if (i) want = cands[i];
+      log(i ? `Пробую другой порт: ${want}` : 'Загружаю «Нову» на сервер и запускаю установку');
+      r = NOVAI.parseOutput(await session.run(NOVAI.installScript(want, [...others, ...tried])));
+      for (const l of r.logs) log('  ' + l);
+      reach = (await (deps.tcpPing || NET.tcpPing)(host, r.port, 3500)) !== null;
+      if (reach) break;
+      log(`Порт ${r.port}/tcp с этого компьютера не открывается (закрыт у хостера или провайдером)`);
+      tried.push(r.port);
+    }
+    if (!r) throw new Error('Остановлено');
+    const grp = (store.data.servers.find((x) => x.host === host) || {}).group || host;
+    const item = { proto: 'nova', name: `${grp} · Нова`, host, port: r.port, x: { pub: r.pub, token: r.token, pin: r.pin, sni: '' } };
+    // Нова 2 — тот же сервер, порт и ключи; клиент другой (несколько линий, UDP)
+    const prev2 = store.data.servers.find((x) => x.host === host && x.proto === 'nova2');
+    const item2 = { proto: 'nova2', name: `${grp} · Нова 2`, host, port: r.port, x: { pub: r.pub, token: r.token, pin: r.pin, sni: '', lanes: (prev2 && prev2.x && prev2.x.lanes) || 3 } };
+    for (const p of [prev, prev2]) if (p && p.port !== r.port) { store.data.servers = store.data.servers.filter((x) => x.id !== p.id); pings.delete(p.id); }
+    store.addServers([item, item2], grp); syncIp6(host);
+    log(reach ? `Готово: профили «Нова» и «Нова 2» добавлены, порт ${r.port} открыт` : `Профили «Нова» и «Нова 2» добавлены (порт ${r.port}), но снаружи он не открылся: откройте ${r.port}/tcp у хостера или нажмите «Поставить «Нову»» с другим портом`);
+    return r;
+  }
   const runTune = async (session, script) => { const r = TUNE.parseOutput(await session.run(script)); if (!r.ok) throw new Error(r.error || 'сервер не подтвердил изменение'); return r; };
   // Рабочий ли протокол с такими параметрами: порт отвечает (для TCP) и через него реально открывается сайт (временное ядро)
   async function probeItem(item) {
@@ -980,10 +1166,10 @@ function createApp({ dataDir, appDir = __dirname, token, core, pollMs = 1000, sy
   async function stopAll() { connCheck = null; fbTried = []; fbNotes = []; await kore.stop(); await ext.stop(); await inner.stop(); await shareDown(); await sysp.restore().catch(() => {}); ipCache = { at: 0, v: null }; }
 
   // ---------- HTTP ----------
-  let port = 0, byeTimer = null, lastSeen = 0;
+  let port = 0, byeTimer = null, lastSeen = 0, idleWarned = false;
   // Окно могло исчезнуть без прощания (Edge упал, сняли задачу) — через несколько минут тишины тоже выключаемся.
   // Свёрнутое окно опрашивает редко (Chromium тормозит таймеры до раза в минуту), поэтому порог с запасом.
-  const idleTimer = setInterval(() => { if (onQuit && lastSeen && Date.now() - lastSeen > idleQuitMs && !(store && store.data.settings.trayKeep)) onQuit(); }, Math.min(30000, idleQuitMs)); idleTimer.unref();
+  const idleTimer = setInterval(() => { if (onQuit && lastSeen && Date.now() - lastSeen > idleQuitMs && !(store && store.data.settings.trayKeep)) { if (kore.state.running) { if (!idleWarned) { idleWarned = true; console.log('Окно давно не отвечает, но VPN включён: не выключаюсь, чтобы не рвать соединение'); } return; } console.log('Выключение: окно не отвечает ' + Math.round((Date.now() - lastSeen) / 1000) + ' с'); onQuit(); } }, Math.min(30000, idleQuitMs)); idleTimer.unref();
   const hostOk = (h) => h === `127.0.0.1:${port}` || h === `localhost:${port}`;
   const server = http.createServer(async (req, res) => {
     const send = (code, body, type = 'application/json; charset=utf-8') => {
@@ -1001,7 +1187,7 @@ function createApp({ dataDir, appDir = __dirname, token, core, pollMs = 1000, sy
         let raw = ''; for await (const c of req) { raw += c; if (raw.length > 1024) break; }
         let t = ''; try { t = String(JSON.parse(raw).t || ''); } catch { /* пусто */ }
         const a = Buffer.from(t), b = Buffer.from(tok);
-        if (a.length === b.length && crypto.timingSafeEqual(a, b) && onQuit && !(store && store.data.settings.trayKeep)) { clearTimeout(byeTimer); byeTimer = setTimeout(onQuit, quitGraceMs); }
+        if (a.length === b.length && crypto.timingSafeEqual(a, b) && onQuit && !(store && store.data.settings.trayKeep)) { clearTimeout(byeTimer); byeTimer = setTimeout(() => { console.log('Выключение: окно закрыли'); onQuit(); }, quitGraceMs); }
         return send(204, '');
       }
       if (url.pathname.startsWith('/api/')) {

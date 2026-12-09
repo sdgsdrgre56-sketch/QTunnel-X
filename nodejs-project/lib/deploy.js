@@ -45,6 +45,7 @@ function sshTransport({ host, port = 22, username = 'root', password, privateKey
 function friendly(e) {
   const m = String((e && e.message) || e);
   if (/All configured authentication methods failed/i.test(m)) return 'Неверный пароль или ключ (или вход root по паролю выключен на сервере)';
+  if (/Host denied|verification failed/i.test(m)) return 'Отпечаток SSH-ключа сервера не совпал с сохранённым: сервер переустанавливали или соединение подменяют. Если сервер ваш, нажмите «Принять новый ключ сервера» в «Мои серверы»';
   if (/ECONNREFUSED/.test(m)) return 'Сервер отказал в подключении: проверь адрес и порт SSH';
   if (/ETIMEDOUT|Timed out|ENETUNREACH|EHOSTUNREACH/i.test(m)) return 'Сервер не отвечает: проверь адрес, порт SSH и брандмауэр';
   if (/ENOTFOUND/.test(m)) return 'Не нашёл такой адрес сервера';
@@ -106,4 +107,4 @@ function brookCaPem(b64) {
   return /^-----BEGIN CERTIFICATE-----\n[A-Za-z0-9+/=\n]+\n-----END CERTIFICATE-----$/.test(pem) ? pem + '\n' : undefined;
 }
 
-module.exports = { deployServer, sshTransport };
+module.exports = { deployServer, sshTransport, friendly };

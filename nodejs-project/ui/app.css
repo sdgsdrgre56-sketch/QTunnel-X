@@ -205,3 +205,51 @@ input[type=text], input[type=password], input[type=number], select, textarea { f
 .conn-table .t-head { position: sticky; top: 0; }
 .t-row.closed { opacity: .6; }
 .conn-q { width: 190px !important; min-height: 26px !important; padding: 3px 8px !important; }
+
+/* Дорогие скины: те же переменные + градиенты, стекло и свечение (--bgImg, --panelImg, --accentGrad, --glow, --cardShadow) */
+[data-skin="royal"]    { --bg:#0a0806; --panel:#15110a; --side:#070504; --line:#3a2e14; --text:#f6ecd0; --muted:#bfae80; --accent:#e8b84a; --accentText:#1a1203; --sel:#2e2410;
+  --bgImg: radial-gradient(1200px 600px at 85% -10%, #2a1f08 0%, transparent 60%), radial-gradient(900px 500px at -10% 110%, #231806 0%, transparent 55%), #0a0806;
+  --panelImg: linear-gradient(160deg, #1c160b 0%, #120e07 100%); --accentGrad: linear-gradient(135deg, #f7d98a 0%, #e8b84a 45%, #b8861f 100%);
+  --glow: 0 0 0 1px rgba(232,184,74,.35), 0 0 18px rgba(232,184,74,.18); --cardShadow: 0 8px 28px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,225,150,.08); }
+[data-skin="bordeaux"] { --bg:#120508; --panel:#1d0a0f; --side:#0c0305; --line:#4a1a26; --text:#fbe9ea; --muted:#d0a0a6; --accent:#e5b567; --accentText:#240a0e; --sel:#3d1320;
+  --bgImg: radial-gradient(1100px 600px at 90% -10%, #3a0f1b 0%, transparent 60%), radial-gradient(800px 500px at -5% 105%, #2a0a14 0%, transparent 55%), #120508;
+  --panelImg: linear-gradient(160deg, #26101a 0%, #170a10 100%); --accentGrad: linear-gradient(135deg, #f3d398 0%, #e5b567 50%, #b98a3c 100%);
+  --glow: 0 0 0 1px rgba(229,181,103,.35), 0 0 18px rgba(200,40,70,.22); --cardShadow: 0 8px 28px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,200,200,.06); }
+[data-skin="obsidian"] { --bg:#07070b; --panel:#0f0f17; --side:#050508; --line:#232338; --text:#eeeefc; --muted:#9a9ac0; --accent:#9d7bff; --accentText:#0d0720; --sel:#1d1a38;
+  --bgImg: radial-gradient(900px 500px at 15% -10%, #1a1040 0%, transparent 60%), radial-gradient(900px 600px at 100% 100%, #0b2a3a 0%, transparent 55%), #07070b;
+  --panelImg: linear-gradient(160deg, rgba(30,28,56,.75) 0%, rgba(14,14,24,.92) 100%); --accentGrad: linear-gradient(135deg, #c6b0ff 0%, #9d7bff 50%, #5b8cff 100%);
+  --glow: 0 0 0 1px rgba(157,123,255,.45), 0 0 22px rgba(120,90,255,.28); --cardShadow: 0 10px 30px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.06); }
+[data-skin="aurora"]   { --bg:#061418; --panel:#0b2026; --side:#040e11; --line:#14414a; --text:#e4fbf6; --muted:#8fc4bf; --accent:#3df0c0; --accentText:#02150f; --sel:#0f3a40;
+  --bgImg: radial-gradient(1000px 520px at 10% -10%, #0d4a45 0%, transparent 60%), radial-gradient(900px 560px at 100% 0%, #2a1a5a 0%, transparent 58%), radial-gradient(900px 500px at 50% 120%, #0a3a4a 0%, transparent 60%), #061418;
+  --panelImg: linear-gradient(160deg, rgba(14,48,56,.8) 0%, rgba(8,28,34,.92) 100%); --accentGrad: linear-gradient(135deg, #8dffe0 0%, #3df0c0 45%, #3aa0ff 100%);
+  --glow: 0 0 0 1px rgba(61,240,192,.4), 0 0 22px rgba(61,240,192,.22); --cardShadow: 0 10px 30px rgba(0,0,0,.5), inset 0 1px 0 rgba(180,255,240,.07); }
+[data-skin="carbon"]   { --bg:#0b0b0c; --panel:#141416; --side:#070708; --line:#2c2c30; --text:#f2f2f3; --muted:#a4a4aa; --accent:#ff3b4e; --accentText:#ffffff; --sel:#2a1519;
+  --bgImg: repeating-linear-gradient(45deg, rgba(255,255,255,.018) 0 2px, transparent 2px 4px), radial-gradient(900px 500px at 100% -10%, #3a0d12 0%, transparent 60%), #0b0b0c;
+  --panelImg: linear-gradient(160deg, #1b1b1e 0%, #111113 100%); --accentGrad: linear-gradient(135deg, #ff6a78 0%, #ff3b4e 50%, #c4162a 100%);
+  --glow: 0 0 0 1px rgba(255,59,78,.45), 0 0 18px rgba(255,59,78,.25); --cardShadow: 0 8px 26px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,255,255,.05); }
+[data-skin="platinum"] { --bg:#eceae6; --panel:#fbfaf8; --side:#e0ddd7; --line:#cfc9bd; --text:#1d1a14; --muted:#6d6558; --accent:#9a6f1c; --accentText:#ffffff; --sel:#efe3c8; --ok:#0a7a4b; --mid:#8a5a00; --bad:#b3261e;
+  --bgImg: radial-gradient(1000px 520px at 90% -10%, #fff8e6 0%, transparent 60%), radial-gradient(900px 500px at -5% 110%, #e6e9ee 0%, transparent 55%), #eceae6;
+  --panelImg: linear-gradient(160deg, #ffffff 0%, #f4f1ea 100%); --accentGrad: linear-gradient(135deg, #c99a3a 0%, #9a6f1c 55%, #6e4c0f 100%);
+  --glow: 0 0 0 1px rgba(154,111,28,.4), 0 0 14px rgba(201,154,58,.25); --cardShadow: 0 8px 24px rgba(60,45,15,.14), inset 0 1px 0 #ffffff; }
+body { background: var(--bgImg, var(--bg)); background-attachment: fixed; }
+.card { background: var(--panelImg, var(--panel)); box-shadow: var(--cardShadow, none); }
+.card.inner { background: var(--bg); box-shadow: none; }
+.btn.primary { background: var(--accentGrad, var(--accent)); box-shadow: var(--glow, none); }
+.btn:hover { box-shadow: var(--glow, none); }
+.chip.active { box-shadow: var(--glow, none); }
+.t-row.pick.sel { box-shadow: inset 3px 0 0 var(--accent), var(--glow, none); }
+.status { background: var(--panelImg, var(--panel)); }
+.chip[data-skin=royal] { background: linear-gradient(135deg,#0a0806 45%,#e8b84a 55%); } .chip[data-skin=bordeaux] { background: linear-gradient(135deg,#3a0f1b 45%,#e5b567 55%); }
+.chip[data-skin=obsidian] { background: linear-gradient(135deg,#07070b 40%,#9d7bff 60%,#3aa0ff 100%); } .chip[data-skin=aurora] { background: linear-gradient(135deg,#0d4a45 30%,#3df0c0 60%,#2a1a5a 100%); }
+.chip[data-skin=carbon] { background: linear-gradient(135deg,#0b0b0c 50%,#ff3b4e 50%); } .chip[data-skin=platinum] { background: linear-gradient(135deg,#fbfaf8 45%,#c99a3a 55%); }
+
+/* Видимое нажатие кнопок */
+.btn { transition: transform .08s, filter .08s, box-shadow .12s; }
+.btn:hover { filter: brightness(1.12); }
+.btn:active, .btn.tap { transform: scale(.95); filter: brightness(1.35); box-shadow: 0 0 0 3px var(--accent); }
+.btn.tap { animation: qtap .45s ease-out; }
+@keyframes qtap { 0% { box-shadow: 0 0 0 0 var(--accent); } 40% { box-shadow: 0 0 0 5px var(--accent); } 100% { box-shadow: 0 0 0 0 transparent; } }
+.btn.busy { position: relative; opacity: .8; cursor: progress; animation: qbusy 1s ease-in-out infinite; pointer-events: none; }
+.btn.busy::after { content: ""; display: inline-block; width: 11px; height: 11px; margin-left: 8px; vertical-align: -1px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: qspin .7s linear infinite; }
+@keyframes qbusy { 50% { opacity: .55; } }
+@keyframes qspin { to { transform: rotate(360deg); } }

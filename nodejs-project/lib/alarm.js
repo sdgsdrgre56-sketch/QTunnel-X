@@ -3,7 +3,7 @@
 const { portsFor, PORT_ORDER } = require('./serverconf');
 const { REALITY_CANDIDATES, HOST_RE } = require('./reality');
 
-const PREF = ['vless', 'hysteria2', 'shadowquic', 'tuic', 'photon', 'antohin', 'mieru', 'naive', 'anytls', 'trojan', 'shadowtls', 'brook', 'juicity', 'restls', 'snell', 'tlsmirror', 'sudoku', 'http', 'shadowsocks', 'socks', 'dnstt'];
+const PREF = ['vless', 'hysteria2', 'shadowquic', 'tuic', 'photon', 'antohin', 'nova2', 'nova', 'mieru', 'naive', 'anytls', 'trojan', 'shadowtls', 'brook', 'juicity', 'restls', 'snell', 'tlsmirror', 'sudoku', 'http', 'shadowsocks', 'socks', 'dnstt'];
 const SHADOWTLS_SITES = ['www.apple.com', 'www.microsoft.com', 'www.amazon.com', 'www.nvidia.com', 'www.oracle.com', 'www.intel.com'];
 const SQ_SITES = ['cloudflare.com', 'www.cloudflare.com', 'www.google.com', 'www.youtube.com', 'www.apple.com'];
 
@@ -16,7 +16,7 @@ function maskInfo(it) {
   if (it.proto === 'shadowquic') return { value: (it.x && it.x.sni) || '', where: 'server', key: 'shadowquic' };
   // Trojan и AnyTLS с Reality: сайт-маска общий с VLESS и прописан на сервере — меняется переустановкой вместе с VLESS
   if ((it.proto === 'trojan' || it.proto === 'anytls') && it.publicKey) return { value: it.sni || '', where: 'fixed', why: 'Reality: сайт общий с VLESS, меняется вместе с ним при переустановке' };
-  if (it.proto === 'photon' || it.proto === 'antohin') return { value: (it.x && it.x.sni) || '', where: 'client', key: 'x.sni' };
+  if (it.proto === 'photon' || it.proto === 'antohin' || it.proto === 'nova' || it.proto === 'nova2') return { value: (it.x && it.x.sni) || '', where: 'client', key: 'x.sni' };
   if (['hysteria2', 'tuic', 'trojan', 'anytls'].includes(it.proto) || (it.proto === 'http' && it.tls)) {
     // с самоподписанным сертификатом (insecure) SNI клиента сервер не проверяет — меняем только у себя
     return it.insecure ? { value: it.sni || '', where: 'client', key: 'sni' } : { value: it.sni || '', where: 'fixed', why: 'сертификат на твой домен: маскировка — сам домен' };

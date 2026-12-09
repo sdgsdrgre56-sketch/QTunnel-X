@@ -229,9 +229,35 @@ const CORES = {
       return { args: [path.join(ctx.appDir, 'photon', 'client.js'), '{cfg}'], files: [{ name: 'config.json', content: JSON.stringify(cfg, null, 2) }] };
     },
   },
+  nova: {
+    title: 'Нова', tag: 'своё, постквантовый', selfExe: true, verified: false,
+    about: 'Наш новый протокол: обмен ключами X25519 + ML-KEM-768 всегда, ChaCha20-Poly1305, много потоков в одном сеансе, смена ключей на ходу и рисунок трафика, который у каждого сеанса свой. Под чужой запрос отвечает как обычный веб-сервер. Внешнего аудита нет, проверен только своими тестами. Без UDP.',
+    protocols: 'Нова (TLS/TCP, ML-KEM-768)',
+    fields: [['host', 'Адрес'], ['port', 'Порт (8470)'], ['pub', 'Открытый ключ сервера'], ['token', 'Токен'], ['pin', 'Отпечаток сертификата (SHA-256)']],
+    makeItem: (v) => ({ proto: 'nova', host: host_(v.host), port: port_(v.port, 8470), x: { pub: need(v.pub, 'Открытый ключ сервера'), token: need(v.token, 'Токен'), pin: need(v.pin, 'Отпечаток'), sni: '' } }),
+    handles: (it) => it.proto === 'nova',
+    make(it, port, ctx) {
+      const cfg = { host: it.host, port: it.port, pub: it.x.pub, token: it.x.token, pin: it.x.pin, sni: it.x.sni || '', optimistic: true, listenPort: port };
+      return { args: [path.join(ctx.appDir, 'nova', 'nova.js'), 'client', '{cfg}'], files: [{ name: 'config.json', content: JSON.stringify(cfg, null, 2) }] };
+    },
+  },
+  nova2: {
+    title: 'Нова 2', tag: 'своё, постквантовый, UDP', selfExe: true, verified: false,
+    about: 'Вторая версия «Новы» (тот же сервер, порт и ключи). Сверху к Нове: «Созвездие» — несколько TCP-линий к серверу сразу, потоки расходятся по самой свободной, скорость складывается, а мёртвая линия выбывает; UDP (игры, звонки, QUIC); шум в начале каждого сеанса; чужие соединения сервер отдаёт настоящему сайту, а не странице 404. Шифрование как в Нове: X25519 + ML-KEM-768, ChaCha20-Poly1305. Внешнего аудита нет. Для UDP и прикрытия сервер нужно обновить кнопкой «Поставить «Нову»».',
+    protocols: 'Нова 2 (TLS/TCP, ML-KEM-768, несколько линий, UDP)',
+    fields: [['host', 'Адрес'], ['port', 'Порт (8470)'], ['pub', 'Открытый ключ сервера'], ['token', 'Токен'], ['pin', 'Отпечаток сертификата (SHA-256)'], ['lanes', 'Линий (1–8, по умолчанию 3)']],
+    makeItem: (v) => ({ proto: 'nova2', host: host_(v.host), port: port_(v.port, 8470), x: { pub: need(v.pub, 'Открытый ключ сервера'), token: need(v.token, 'Токен'), pin: need(v.pin, 'Отпечаток'), sni: '', lanes: Math.max(1, Math.min(8, Number(v.lanes) || 3)) } }),
+    handles: (it) => it.proto === 'nova2',
+    make(it, port, ctx) {
+      const cfg = { host: it.host, port: it.port, pub: it.x.pub, token: it.x.token, pin: it.x.pin, sni: it.x.sni || '', optimistic: true, v2: true, lanes: it.x.lanes || 3, listenPort: port };
+      return { args: [path.join(ctx.appDir, 'nova', 'nova.js'), 'client', '{cfg}'], files: [{ name: 'config.json', content: JSON.stringify(cfg, null, 2) }] };
+    },
+  },
 };
 
 const ENV = (id) => 'QUASAR_CORE_' + id.toUpperCase();
+const ANDROID = () => process.platform === 'android' || !!process.env.QUASAR_ANDROID;
+const INPROC = () => ANDROID() || process.env.QUASAR_INPROC === '1';
 
 function binDir(appDir, id) { return id === 'singbox' ? path.join(appDir, 'bin') : path.join(appDir, 'bin', 'cores', id); }
 
@@ -253,7 +279,7 @@ function adapterFor(item) { for (const [id, c] of Object.entries(CORES)) if (c.h
 function status(appDir, servers = []) {
   return Object.entries(CORES).map(([id, c]) => ({
     id, title: c.title, tag: c.tag, about: c.about, protocols: c.protocols, verified: !!c.verified, experimental: !!c.experimental,
-    installed: !!findExe(appDir, id), canInstall: !!c.repo, manual: c.manual || null, planned: c.planned || null,
+    installed: !!findExe(appDir, id), canInstall: !!c.repo && !ANDROID(), manual: c.manual || null, planned: c.planned || null,
     fields: c.fields ? c.fields.map(([key, label]) => ({ key, label })) : null, register: !!c.register, addable: !!c.makeItem,
     used: servers.filter((s) => c.handles && c.handles(s)).length,
   }));
@@ -270,6 +296,7 @@ class ExtCore {
 
   async start(item, ad, { port: fixedPort } = {}) {
     await this.stop();
+    if (ad.selfExe && INPROC()) return this._startInproc(item, ad, fixedPort);
     const exe = findExe(this.appDir, ad.id);
     if (!exe) throw new Error(`Ядро «${ad.title}» не установлено. ${ad.manual || 'Нажми «Скачать» на вкладке «Ядра»'}`);
     const port = fixedPort || await freePort();   // постоянный туннель: ядро протокола всегда на одном и том же порту
@@ -279,8 +306,7 @@ class ExtCore {
     const paths = { dir };
     for (const f of made.files) { const p = path.join(dir, f.name); fs.writeFileSync(p, f.content, { mode: 0o600 }); paths[f.key || 'cfg'] = p; }
     const args = made.args.map((a) => a.replace(/^\{(\w+)\}$/, (_, k) => paths[k] || a));
-    // Android: Фотон и Antohin (на Node) запускаем внутри этого же процесса, отдельного node там нет
-    const p = (process.env.QUASAR_ANDROID && ad.selfExe) ? require('./inproc').spawnWorker(args[0], args.slice(1)) : spawn(exe, args, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    const p = spawn(exe, args, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     this.proc = p; this.port = port; this.name = path.basename(exe);
     let exited = null;
     const onData = (d) => String(d).split(/\r?\n/).forEach((l) => l.trim() && this.log(`[${ad.title}] ${l.trim()}`));
@@ -297,8 +323,38 @@ class ExtCore {
     return { port, procName: this.name };
   }
 
+  // Android: второй Node запустить нельзя, поэтому клиент Фотона, Antohin и Новы работает прямо в процессе Квазара
+  async _startInproc(item, ad, fixedPort) {
+    const port = fixedPort || await freePort();
+    const made = ad.make(item, port, { dataDir: this.dataDir, appDir: this.appDir });
+    const cfg = JSON.parse(made.files[0].content);
+    const log = (l) => this.log(`[${ad.title}] ${l}`);
+    const script = path.basename(made.args[0]);
+    let srv, client = null;
+    if (script === 'client.js') srv = require('../photon/transport').createSocks(cfg, log);
+    else {
+      const N = require('../nova/transport');
+      client = cfg.v2 ? new N.NovaPool({ ...cfg, log }) : new N.NovaClient(cfg);
+      srv = N.createSocks(client, log);
+    }
+    const conns = new Set();
+    srv.on('connection', (c) => { conns.add(c); c.once('close', () => conns.delete(c)); });
+    await new Promise((resolve, reject) => { srv.once('error', reject); srv.listen(port, '127.0.0.1', () => { srv.removeListener('error', reject); resolve(); }); });
+    if (client && cfg.v2 && client.warmUp) client.warmUp();
+    log('клиент работает внутри Квазара, SOCKS5 127.0.0.1:' + port);
+    this.proc = { inproc: true, srv, client, conns }; this.port = port; this.name = 'quasar';
+    return { port, procName: this.name };
+  }
+
   async stop() {
     const p = this.proc; if (!p) return;
+    if (p.inproc) {
+      this.proc = null; this.port = null;
+      for (const c of p.conns) c.destroy();
+      if (p.client && p.client.close) try { p.client.close(); } catch { /* уже закрыт */ }
+      await new Promise((r) => p.srv.close(() => r()));
+      return;
+    }
     await new Promise((resolve) => {
       const t = setTimeout(() => { try { p.kill('SIGKILL'); } catch { /* уже завершён */ } }, 3000);
       p.once('exit', () => { clearTimeout(t); resolve(); });

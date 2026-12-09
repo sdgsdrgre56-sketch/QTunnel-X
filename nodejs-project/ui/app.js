@@ -1,17 +1,17 @@
 'use strict';
 // Интерфейс «Квазар». Весь текст с сервера (названия серверов из чужих ссылок) вставляется только через textContent.
 (function () {
-  const SKINS = [['blue', 'Синий'], ['night', 'Ночь'], ['graphite', 'Графит'], ['emerald', 'Изумруд'], ['sunset', 'Закат'], ['sakura', 'Сакура'], ['lavender', 'Лаванда'], ['ocean', 'Океан'], ['gold', 'Золото'], ['light', 'Светлая']];
-  const PROTO = { vless: 'VLESS Reality', hysteria2: 'Hysteria2', tuic: 'TUIC v5', anytls: 'AnyTLS', trojan: 'Trojan', shadowsocks: 'Shadowsocks 2022', shadowtls: 'ShadowTLS v3', http: 'HTTP-прокси', socks: 'SOCKS5', warp: 'WARP (MASQUE)', naive: 'NaiveProxy', shadowquic: 'ShadowQUIC', sudoku: 'Sudoku', dnstt: 'DNS-туннель', photon: 'Фотон', antohin: 'Antohin', mieru: 'Mieru', juicity: 'Juicity', brook: 'Brook', restls: 'Restls', snell: 'Snell', tlsmirror: 'TLSMirror' };
+  const SKINS = [['blue', 'Синий'], ['night', 'Ночь'], ['graphite', 'Графит'], ['emerald', 'Изумруд'], ['sunset', 'Закат'], ['sakura', 'Сакура'], ['lavender', 'Лаванда'], ['ocean', 'Океан'], ['gold', 'Золото'], ['light', 'Светлая'], ['royal', 'Роял'], ['bordeaux', 'Бордо'], ['obsidian', 'Обсидиан'], ['aurora', 'Аврора'], ['carbon', 'Карбон'], ['platinum', 'Платина']];
+  const PROTO = { vless: 'VLESS Reality', hysteria2: 'Hysteria2', tuic: 'TUIC v5', anytls: 'AnyTLS', trojan: 'Trojan', shadowsocks: 'Shadowsocks 2022', shadowtls: 'ShadowTLS v3', http: 'HTTP-прокси', socks: 'SOCKS5', warp: 'WARP (MASQUE)', naive: 'NaiveProxy', shadowquic: 'ShadowQUIC', sudoku: 'Sudoku', dnstt: 'DNS-туннель', photon: 'Фотон', antohin: 'Antohin', nova: 'Нова', nova2: 'Нова 2', mieru: 'Mieru', juicity: 'Juicity', brook: 'Brook', restls: 'Restls', snell: 'Snell', tlsmirror: 'TLSMirror' };
 
   const url = new URL(location.href);
   let token = url.searchParams.get('t');
   try { if (token) sessionStorage.setItem('qt', token); else token = sessionStorage.getItem('qt'); } catch { /* хранилище может быть недоступно */ }
   if (url.searchParams.has('t')) history.replaceState(null, '', location.pathname);
 
-  const PREF = ['vless', 'hysteria2', 'tuic', 'anytls', 'trojan', 'shadowtls', 'shadowsocks', 'http', 'socks', 'naive', 'warp', 'shadowquic', 'sudoku', 'dnstt', 'photon', 'antohin', 'mieru', 'brook', 'juicity', 'restls', 'snell', 'tlsmirror'];
-  const newRow = () => ({ name: '', host: '', port: '22', username: 'root', password: '', domain: '', portMode: 'default', basePort: '', realitySni: '', remember: true, warp: false, sent: false });
-  const S = { portIn: {}, portRes: {}, depOpen: {}, logPos: { conn: { top: 0, bottom: false } }, sort: { key: '', dir: 1 }, games: null, pingMode: (() => { try { return localStorage.getItem('pm') === 'url' ? 'url' : 'tcp'; } catch { return 'tcp'; } })(), sel: '', manual: null, view: 'list', st: null, tab: 'servers', ip: null, traffic: [], siteRes: null, busy: {}, rows: [newRow()], mineOpen: {}, multi: new Set(), anchor: '', cols: (() => { try { return JSON.parse(localStorage.getItem('cols') || '{}'); } catch { return {}; } })(), un: null, pingUntil: 0, conn: [], connClear: 0, connPause: false, connFilter: '', connOnly: 'all', importText: '', siteInput: '', open: {}, confirm: '', exportLink: '', exportNote: '', filter: 'all', coreForm: null, mask: {}, maintHide: '', rule: { kind: 'suffix', value: '', action: 'direct' } };
+  const PREF = ['vless', 'hysteria2', 'tuic', 'anytls', 'trojan', 'shadowtls', 'shadowsocks', 'http', 'socks', 'naive', 'warp', 'shadowquic', 'sudoku', 'dnstt', 'photon', 'antohin', 'nova2', 'nova', 'mieru', 'brook', 'juicity', 'restls', 'snell', 'tlsmirror'];
+  const newRow = () => ({ name: '', host: '', port: '22', username: 'root', password: '', domain: '', ip6: '', portMode: 'default', basePort: '', realitySni: '', remember: true, warp: false, sent: false });
+  const S = { portIn: {}, ip6In: {}, gw6In: {}, portRes: {}, depOpen: {}, logPos: { conn: { top: 0, bottom: false } }, sort: { key: '', dir: 1 }, games: null, pingMode: (() => { try { return localStorage.getItem('pm') === 'url' ? 'url' : 'tcp'; } catch { return 'tcp'; } })(), sel: '', manual: null, view: 'list', st: null, tab: 'servers', ip: null, traffic: [], siteRes: null, busy: {}, rows: [newRow()], mineOpen: {}, multi: new Set(), anchor: '', cols: (() => { try { return JSON.parse(localStorage.getItem('cols') || '{}'); } catch { return {}; } })(), un: null, pingUntil: 0, conn: [], connClear: 0, connPause: false, connFilter: '', connOnly: 'all', importText: '', siteInput: '', open: {}, confirm: '', exportLink: '', exportNote: '', filter: 'all', coreForm: null, mask: {}, maintHide: '', rule: { kind: 'suffix', value: '', action: 'direct' } };
   const plural = (n, f) => n + ' ' + f[n % 10 === 1 && n % 100 !== 11 ? 0 : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 1 : 2];
 
   async function api(method, path, body) {
@@ -36,8 +36,22 @@
   }
   async function act(key, fn) {
     if (S.busy[key]) return;
-    S.busy[key] = true; render.lock = false; render();
-    try { await fn(); } catch (e) { toast(e.message, true); } finally { S.busy[key] = false; render.lock = false; render(); }
+    S.busy[key] = true; S.busyTxt = S.busyTxt || {}; if (S.tapText) S.busyTxt[key] = { t: S.tapText, n: S.tapNth || 0 }; render.lock = false; render();
+    try { await fn(); } catch (e) { toast(e.message, true); } finally { S.busy[key] = false; if (S.busyTxt) delete S.busyTxt[key]; render.lock = false; render(); }
+  }
+  // Нажатие должно быть видно и срабатывать с первого раза.
+  // 1) Пока кнопка зажата, страницу не перерисовываем: раньше перерисовка раз в секунду подменяла кнопку между нажатием и отпусканием, и клик пропадал.
+  // 2) Нажатая кнопка вспыхивает, а пока действие идёт, остаётся с индикатором «занято» (после перерисовки метка возвращается по тексту кнопки).
+  document.addEventListener('pointerdown', (e) => { S.pressed = true; S.pressedAt = Date.now(); const b = e.target.closest && e.target.closest('button.btn'); if (b) { S.tapText = b.textContent.trim(); S.tapNth = [...document.querySelectorAll('button.btn')].filter((x) => x.textContent.trim() === S.tapText).indexOf(b); S.tapUntil = Date.now() + 700; b.classList.add('tap'); } }, true);
+  const unpress = () => { if (!S.pressed) return; S.pressed = false; if (S.pendingRender) { S.pendingRender = false; setTimeout(() => render(), 60); } };
+  document.addEventListener('pointerup', unpress, true); document.addEventListener('pointercancel', unpress, true); window.addEventListener('blur', unpress);
+  function markButtons() {
+    const busy = Object.values(S.busyTxt || {}), now = Date.now(), seen = {};
+    document.querySelectorAll('button.btn').forEach((b) => {
+      const t = b.textContent.trim(), n = seen[t] = (seen[t] === undefined ? 0 : seen[t] + 1);   // номер среди кнопок с тем же текстом: «Пинг» есть у каждого сервера
+      if (busy.some((x) => x.t === t && x.n === n)) b.classList.add('busy');
+      if (t === S.tapText && n === S.tapNth && now < (S.tapUntil || 0)) b.classList.add('tap');
+    });
   }
 
   function el(tag, props, ...kids) {
@@ -99,7 +113,7 @@
   function maintCard(st) {
     const m = st.maint;
     if (!m.logs.length || (S.maintHide === m.logs[0] && !m.running)) return null;
-    const title = { alarm: 'Тревога: блокировка', 'port-auto': 'Автоподбор порта', uninstall: 'Снятие с сервера', port: 'Смена порта', 'mask-auto': 'Автоподбор маскировки' }[m.kind] || 'Смена маскировки';
+    const title = { alarm: 'Тревога: блокировка', 'port-auto': 'Автоподбор порта', uninstall: 'Снятие с сервера', nova: 'Установка «Новы»', port: 'Смена порта', 'mask-auto': 'Автоподбор маскировки' }[m.kind] || 'Смена маскировки';
     return el('div', { class: 'card' + (m.running ? '' : m.ok ? ' good' : ' alert') },
       el('div', { class: 'row' }, el('h2', { text: title }), el('span', { class: m.running ? 'mid' : m.ok ? 'ok' : 'bad', text: m.running ? 'идёт…' : m.ok ? 'получилось' : 'не получилось' }),
         el('span', { class: 'grow' }), m.running && ['port-auto', 'mask-auto', 'port', 'mask'].includes(m.kind) ? btn(m.stopping ? 'Останавливаю…' : 'Стоп', () => act('mstop', async () => { S.st = await api('POST', '/api/maint/stop'); }), 'danger', { disabled: m.stopping ? true : null, title: 'Остановить после текущего шага; прежние настройки вернутся' }) : null, m.running ? null : btn('Скрыть', () => { S.maintHide = m.logs[0]; render(); }, 'ghost')),
@@ -647,6 +661,13 @@
           btn('Пинг', () => act('pg' + g.host, async () => { S.st = await api('POST', '/api/ping', { ids: g.list.map((x) => x.id), mode: S.pingMode }); })),
           btn('Пинг по URL', () => act('pgu' + g.host, async () => { S.st = await api('POST', '/api/ping', { ids: g.list.map((x) => x.id), mode: 'url' }); }), '', { title: 'Настоящая задержка до сайта сквозь каждый протокол этого сервера' }),
           btn('Ссылка', () => act('ex' + g.host, async () => { const r = await api('POST', '/api/export', { host: g.host }); S.exportLink = r.link; S.exportNote = `Сервер «${g.name}»`; })),
+          saved ? (S.confirm === 'tr' + g.host ? btn('Точно принять?', () => act('tr' + g.host, async () => { S.confirm = ''; S.st = await api('POST', '/api/access/trust', { host: g.host }); }), 'ghost danger', { title: 'Квазар зайдёт на сервер по сохранённому паролю и запомнит его нынешний SSH-ключ. Делайте это, только если сервер переустанавливали вы' }) : btn('Принять новый ключ сервера', () => { S.confirm = 'tr' + g.host; render(); setTimeout(() => { if (S.confirm === 'tr' + g.host) { S.confirm = ''; render(); } }, 5000); }, 'ghost', { title: 'Если сервер переустанавливали и Квазар пишет про несовпадение отпечатка SSH-ключа' })) : null,
+          el('input', { type: 'text', value: S.ip6In[g.host] !== undefined ? S.ip6In[g.host] : (st.ip6 && st.ip6[g.host]) || '', placeholder: 'IPv6 из панели хостера', 'aria-label': 'IPv6 сервера', autocomplete: 'off', style: 'width:210px', oninput: (e) => { S.ip6In[g.host] = e.target.value; } }),
+          btn('Сохранить IPv6', () => act('v6s' + g.host, async () => { const v = S.ip6In[g.host] !== undefined ? S.ip6In[g.host] : ''; S.st = await api('POST', '/api/ip6/set', { host: g.host, addr: v }); delete S.ip6In[g.host]; }), '', { title: 'Вписать IPv6 вручную (из панели хостера) и добавить копии профилей на нём; пустое поле убирает' }),
+          saved ? el('input', { type: 'text', value: S.gw6In[g.host] || '', placeholder: 'шлюз IPv6 (если знаете)', 'aria-label': 'Шлюз IPv6', autocomplete: 'off', style: 'width:170px', oninput: (e) => { S.gw6In[g.host] = e.target.value; } }) : null,
+          saved ? btn('Включить IPv6 на сервере', () => act('v6e' + g.host, async () => { const v = S.ip6In[g.host] !== undefined ? S.ip6In[g.host] : (st.ip6 && st.ip6[g.host]) || ''; S.st = await api('POST', '/api/ip6/enable', { host: g.host, addr: v, gateway: S.gw6In[g.host] || '' }); S.maintHide = ''; }), '', { title: 'Включить адрес из поля на сервере (только добавляет адрес и маршрут, IPv4 и SSH не трогает), проверить выход наружу и добавить профили' }) : null,
+          saved ? btn('IPv6 с сервера', () => act('v6' + g.host, async () => { S.st = await api('POST', '/api/ip6/detect', { host: g.host }); S.maintHide = ''; }), '', { title: 'Спросить у сервера его IPv6 и добавить копии профилей на этом адресе: если IPv4 заблокируют, «Лучший» возьмёт IPv6' }) : null,
+          saved ? btn('Поставить «Нову 2»', () => act('nv' + g.host, async () => { S.st = await api('POST', '/api/nova/install', { host: g.host }); S.maintHide = ''; }), '', { title: 'Поставить или обновить на сервере «Нову» (сервер общий для «Новы» и «Новы 2»; только своя служба, другое не трогается) и добавить оба профиля' }) : null,
           btn('Проверить порты', () => act('pc' + g.host, async () => { S.portRes[g.host] = await api('POST', '/api/ports-check', { host: g.host }); }), '', { title: 'Какие порты сервера открыты снаружи' }),
           btn('Удалить с сервера', () => { S.un = S.un && S.un.host === g.host ? null : { host: g.host, pw: '', warp: false }; render.lock = false; render(); }, 'ghost danger', { title: 'Снять с сервера то, что поставил Квазар; твои панели и программы не трогаются' }),
           btn('Переустановить', () => { const r = S.rows[0] && !S.rows[0].host ? S.rows[0] : (S.rows.push(newRow()), S.rows[S.rows.length - 1]); Object.assign(r, { name: g.name, host: g.host, remember: true, portMode: 'common' }); render(); window.scrollTo(0, document.body.scrollHeight); document.getElementById('main').scrollTo(0, 1e6); toast('Данные сервера подставлены ниже: впиши пароль и нажми «Установить»'); }, 'ghost')) : null,
@@ -665,7 +686,9 @@
     });
     const exportBox = S.exportLink ? el('div', { class: 'card' }, el('div', { class: 'row' }, el('h2', { text: 'Единая ссылка' }), el('span', { class: 'note', text: S.exportNote }), el('span', { class: 'grow' }), btn('Закрыть', () => { S.exportLink = ''; render(); }, 'ghost')),
       el('textarea', { readonly: true, 'aria-label': 'Единая ссылка' }, S.exportLink), el('div', { class: 'note', text: 'В ссылке лежат ключи доступа: передавай её только тем, кому доверяешь.' })) : null;
-    return [el('div', { class: 'row' }, el('h1', { text: 'Мои серверы' }), el('span', { class: 'note', text: own.length ? `поставлено Квазаром: ${own.length}` : '' })),
+    return [el('div', { class: 'row' }, el('h1', { text: 'Мои серверы' }), el('span', { class: 'note', text: own.length ? `поставлено Квазаром: ${own.length}` : '' }), el('span', { class: 'grow' }),
+        own.length ? btn('IPv6 со всех серверов', () => act('v6a', async () => { S.st = await api('POST', '/api/ip6/detect-all'); S.maintHide = ''; }), '', { title: 'Узнать IPv6 у каждого сервера с сохранённым доступом и добавить профили на этих адресах', disabled: st.maint.running ? true : null }) : null,
+        own.length ? btn('«Нова 2» на все серверы', () => act('nva', async () => { S.st = await api('POST', '/api/nova/install-all'); S.maintHide = ''; }), '', { title: 'Поставить или обновить «Нову» и «Нову 2» на каждом сервере с сохранённым доступом; если порт занят или закрыт, Квазар сам подберёт другой', disabled: st.maint.running ? true : null }) : null),
       el('datalist', { id: 'mask-list' }, [...st.maskSites, ...MASKS].map((v) => el('option', { value: v }))),
       maintCard(st), exportBox, ...(cards.length ? cards : [el('div', { class: 'card muted', text: 'Серверов, поставленных Квазаром, пока нет. Заполни форму ниже: Квазар зайдёт по SSH и поставит все протоколы. Готовые ссылки добавляются на вкладке «Серверы».' })]),
       el('h2', { text: 'Установить на новый сервер' }), ...installTab().slice(1)];
@@ -676,7 +699,7 @@
     const d = S.st.deploy, rows = S.rows, free = 20 - groupsOf(S.st).length;
     const field = (r, i, key, label, type, ph) => el('div', {}, el('label', { for: `r${i}-${key}`, text: label }),
       el('input', { id: `r${i}-${key}`, type, placeholder: ph || '', value: r[key], autocomplete: key === 'password' ? 'off' : 'on', 'aria-label': `${label}, сервер ${i + 1}`, oninput: (e) => { r[key] = e.target.value; } }));
-    const payload = (r) => ({ name: r.name, host: r.host, port: Number(r.port), username: r.username, password: r.password, domain: r.domain, portMode: r.portMode, basePort: r.portMode === 'base' ? Number(r.basePort) : undefined, realitySni: r.realitySni.trim() || undefined, remember: !!r.remember, useWarp: !!r.warp });
+    const payload = (r) => ({ name: r.name, host: r.host, port: Number(r.port), username: r.username, password: r.password, domain: r.domain, ip6: r.ip6.trim() || undefined, portMode: r.portMode, basePort: r.portMode === 'base' ? Number(r.basePort) : undefined, realitySni: r.realitySni.trim() || undefined, remember: !!r.remember, useWarp: !!r.warp });
     const launch = (idx) => act('deploy', async () => {
       const pick = idx.map((i) => rows[i]); pick.forEach((r) => { r.sent = true; });
       try { S.st = await api('POST', '/api/deploy', { servers: pick.map(payload) }); } catch (e) { pick.forEach((r) => { r.sent = false; }); throw e; }
@@ -685,7 +708,7 @@
       el('div', { class: 'row' }, el('b', { text: 'Сервер ' + (i + 1) + (r.host ? ' · ' + (r.name || r.host) : '') }), el('span', { class: 'grow' }),
         btn(d.running ? 'Идёт установка…' : 'Установить только этот', () => launch([i]), 'primary', { disabled: d.running || !r.host.trim() ? true : null, title: 'Остальные серверы из списка ниже не затрагиваются' }),
         rows.length > 1 ? btn('Убрать', () => { rows.splice(i, 1); render(); }, 'ghost danger', { 'aria-label': 'Убрать сервер ' + (i + 1) }) : null),
-      el('div', { class: 'grid2' }, field(r, i, 'name', 'Название', 'text', 'Нидерланды'), field(r, i, 'host', 'IP или адрес', 'text', '203.0.113.5'), field(r, i, 'port', 'Порт SSH', 'number', '22'),
+      el('div', { class: 'grid2' }, field(r, i, 'name', 'Название', 'text', 'Нидерланды'), field(r, i, 'host', 'IP или адрес', 'text', '203.0.113.5'), field(r, i, 'ip6', 'IPv6 (необязательно)', 'text', '2a01:4f9::1'), field(r, i, 'port', 'Порт SSH', 'number', '22'),
         field(r, i, 'username', 'Пользователь', 'text', 'root'), field(r, i, 'password', 'Пароль', 'password'), field(r, i, 'domain', 'Домен (необязательно)', 'text', 'vpn.example.com'),
         el('div', {}, el('label', { for: `r${i}-pm`, text: 'Порты протоколов' }),
           el('select', { id: `r${i}-pm`, onchange: (e) => { r.portMode = e.target.value; render(); } },
@@ -779,6 +802,7 @@
 
   function render() {
     if (!S.st) return;
+    if (S.pressed && Date.now() - (S.pressedAt || 0) < 1500) { S.pendingRender = true; return; }   // кнопка зажата: не подменяем её под пальцем
     // Не перерисовываем, пока человек печатает в поле — иначе пропадёт фокус.
     const a = document.activeElement;
     if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.dataset.keep !== 'no' && render.lock) return;
@@ -795,6 +819,7 @@
     main.replaceChildren(...[banner, ...tab()].filter(Boolean));
     document.querySelectorAll('[data-log]').forEach((l) => { const p = S.logPos[l.dataset.log]; l.scrollTop = !p || p.bottom ? l.scrollHeight : p.top; });
     main.scrollTop = keep;   // список не прыгает наверх при каждой перерисовке
+    markButtons();
   }
 
   function cleanRows() {

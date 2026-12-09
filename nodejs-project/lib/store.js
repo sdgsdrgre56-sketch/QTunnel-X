@@ -6,7 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 
 const MAX_HOSTS = 20;
-const SKINS = ['blue', 'night', 'graphite', 'emerald', 'sunset', 'sakura', 'lavender', 'ocean', 'gold', 'light'];
+const SKINS = ['blue', 'night', 'graphite', 'emerald', 'sunset', 'sakura', 'lavender', 'ocean', 'gold', 'light', 'royal', 'bordeaux', 'obsidian', 'aurora', 'carbon', 'platinum'];
 const DEFAULTS = () => ({
   v: 1,
   servers: [],
@@ -15,6 +15,7 @@ const DEFAULTS = () => ({
   usage: {},   // { 'YYYY-MM-DD': { down, up } }
   access: {},  // host -> { port, username, secret (зашифровано), fingerprint, at } — только если пользователь разрешил
   maskSites: [],   // свои сайты для маскировки
+  ip6: {},         // host (IPv4) -> публичный IPv6 сервера; по нему строятся «двойники» профилей
 });
 
 const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -31,21 +32,27 @@ class Store {
     } catch { /* первого запуска файла ещё нет */ }
     this._timer = null;
   }
+  // Windows (антивирус, индексация) иногда на миг блокирует файл: rename падает с EPERM/EBUSY. Повторяем и, если не вышло, пишем напрямую; ошибка не должна ронять сохранение настроек
   save() {
-    const tmp = this.file + '.tmp';
-    fs.writeFileSync(tmp, JSON.stringify(this.data), { mode: 0o600 });
-    fs.renameSync(tmp, this.file);
+    const json = JSON.stringify(this.data), tmp = this.file + '.tmp';
+    let err = null;
+    for (let i = 0; i < 6; i++) {
+      try { fs.writeFileSync(tmp, json, { mode: 0o600 }); fs.renameSync(tmp, this.file); return; }
+      catch (e) { err = e; if (!/^(EPERM|EBUSY|EACCES)$/.test(e.code || '')) break; const t = Date.now() + 40 * (i + 1); while (Date.now() < t) { /* короткая пауза */ } }
+    }
+    try { fs.writeFileSync(this.file, json, { mode: 0o600 }); try { fs.rmSync(tmp, { force: true }); } catch { /* не мешает */ } return; } catch (e) { err = e; }
+    throw err;
   }
-  saveSoon() { if (!this._timer) this._timer = setTimeout(() => { this._timer = null; this.save(); }, 1500); this._timer.unref && this._timer.unref(); }
+  saveSoon() { if (!this._timer) this._timer = setTimeout(() => { this._timer = null; try { this.save(); } catch (e) { console.error('Не удалось сохранить настройки: ' + e.message); } }, 1500); this._timer.unref && this._timer.unref(); }
 
   // id не зависит от ключей: при переустановке сервера запись обновляется, а не дублируется
   static idOf(it) { return crypto.createHash('sha1').update(`${it.proto}|${it.host}|${it.port}`).digest('hex').slice(0, 12); }
 
-  hosts() { return [...new Set(this.data.servers.map((s) => s.host))]; }
+  hosts() { return [...new Set(this.data.servers.filter((s) => !s.via6Of).map((s) => s.host))]; }   // IPv6-двойники — не отдельные серверы
 
   addServers(items, group) {
     const hosts = new Set(this.hosts());
-    for (const it of items) hosts.add(it.host);
+    for (const it of items) if (!it.via6Of) hosts.add(it.host);
     if (hosts.size > MAX_HOSTS) throw new Error(`Слишком много серверов (максимум ${MAX_HOSTS}). Удали ненужные`);
     const oneHost = new Set(items.map((x) => x.host)).size === 1;
     let added = 0;
@@ -113,7 +120,7 @@ class Store {
     this.save(); return this.data.maskSites;
   }
   removeMaskSite(h) { this.data.maskSites = this.data.maskSites.filter((x) => x !== h); this.save(); return this.data.maskSites; }
-  removeHost(host) { const n = this.data.servers.length; this.data.servers = this.data.servers.filter((s) => s.host !== host); delete this.data.access[host]; this.save(); return n - this.data.servers.length; }
+  removeHost(host) { const n = this.data.servers.length; const six = (this.data.ip6 || {})[host]; this.data.servers = this.data.servers.filter((s) => s.host !== host && !(six && s.host === six && s.via6Of === host)); delete this.data.access[host]; if (this.data.ip6) delete this.data.ip6[host]; this.save(); return n - this.data.servers.length; }
   removeServer(id) { const n = this.data.servers.length; this.data.servers = this.data.servers.filter((s) => s.id !== id); this.save(); return n !== this.data.servers.length; }
   server(id) { return this.data.servers.find((s) => s.id === id) || null; }
 

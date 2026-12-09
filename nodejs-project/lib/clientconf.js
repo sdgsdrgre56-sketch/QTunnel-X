@@ -97,7 +97,8 @@ function buildClientConfig(item, opts = {}) {
     route: { rules, final: 'proxy', auto_detect_interface: true, ...(ruleSets.length ? { rule_set: ruleSets } : {}) },
     experimental: { clash_api: { external_controller: `127.0.0.1:${apiPort}`, secret } },
   };
-  if (tun) {
+  // Android: весь телефон в туннель заводит само приложение (VpnService), sing-box TUN не открывает
+  if (tun && process.platform !== 'android' && !process.env.QUASAR_ANDROID) {
     // Режим TUN: весь трафик компьютера идёт через виртуальный адаптер. Нужен запуск от администратора.
     // имя адаптера постоянное: на него Windows вешает общий доступ для приставки; при раздаче strict_route выключен, чтобы не мешать пересылке
     inbounds.push({ type: 'tun', tag: 'tun-in', interface_name: tunName, address: ['172.19.0.1/30'], auto_route: true, strict_route: !share, stack: 'mixed' });

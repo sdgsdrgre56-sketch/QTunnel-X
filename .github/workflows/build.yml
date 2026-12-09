@@ -6,7 +6,21 @@ on:
 permissions:
   contents: write
 jobs:
+  # Тесты Квазара на той же версии Node, что внутри APK (nodejs-mobile 18)
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 18 }
+      - name: npm test (Node 18)
+        working-directory: nodejs-project
+        run: |
+          npm install --omit=dev --no-audit --no-fund
+          node -v
+          node --test test/*.test.js
   apk:
+    needs: test
     runs-on: ubuntu-latest
     env: { GH_TOKEN: "${{ github.token }}" }
     steps:
@@ -49,6 +63,7 @@ jobs:
           mkdir -p app/src/main/assets
           cp -r nodejs-project app/src/main/assets/nodejs-project
           cd app/src/main/assets/nodejs-project
+          rm -rf test node_modules README.md   # тесты в APK не нужны
           npm install --omit=dev --no-audit --no-fund
           find . -name '*.node' -delete
           du -sh .

@@ -7,6 +7,9 @@ import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -30,9 +33,11 @@ class MainActivity : Activity() {
             // Windows-функции, которых на Android нет, прячем: «Раздача» и «Системный прокси»
             override fun onPageFinished(v: WebView, url: String?) {
                 v.evaluateJavascript(HIDE_JS, null)
+                v.evaluateJavascript(CLIP_JS, null)
             }
         }
         web.webChromeClient = WebChromeClient()
+        web.addJavascriptInterface(Clip(), "QuasarClip")   // «+ Из буфера» и «Скопировать»: буфер Android вместо браузерного
         setContentView(web)
         web.loadData("<html><body style='background:#111;color:#ddd;font:18px sans-serif;padding:24px'>Квазар запускается…</body></html>", "text/html", "utf-8")
 
@@ -68,6 +73,24 @@ class MainActivity : Activity() {
         if (code == KeyEvent.KEYCODE_BACK) { if (web.canGoBack()) web.goBack() else moveTaskToBack(true); return true }
         return super.onKeyDown(code, e)
     }
+
+    /** Буфер обмена Android для страницы Квазара (в WebView navigator.clipboard не даёт читать буфер) */
+    inner class Clip {
+        private val cm get() = getSystemService(ClipboardManager::class.java)
+        @JavascriptInterface fun read(): String = try {
+            var t = ""
+            val latch = java.util.concurrent.CountDownLatch(1)
+            runOnUiThread { t = cm.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this@MainActivity)?.toString() ?: ""; latch.countDown() }
+            latch.await(2, java.util.concurrent.TimeUnit.SECONDS); t
+        } catch (_: Throwable) { "" }
+        @JavascriptInterface fun write(t: String) { runOnUiThread { cm.setPrimaryClip(ClipData.newPlainText("Квазар", t)) } }
+    }
+
+    private val CLIP_JS = """
+(function(){ if (window.__qc || !window.QuasarClip) return; window.__qc = 1;
+  var c = { readText: function(){ return Promise.resolve(QuasarClip.read()); }, writeText: function(t){ QuasarClip.write(String(t)); return Promise.resolve(); } };
+  try { Object.defineProperty(navigator, 'clipboard', { value: c, configurable: true }); } catch (e) { try { navigator.clipboard.readText = c.readText; navigator.clipboard.writeText = c.writeText; } catch (e2) {} }
+})();"""
 
     private val HIDE_JS = """
 (function(){ if (window.__qh) return; window.__qh = 1;

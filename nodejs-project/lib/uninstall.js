@@ -2,8 +2,8 @@
 // Снятие с сервера того, что поставил Квазар. Принцип: трогаем только своё (службы quasar-*, папки /opt/quasar*, /etc/quasar,
 // /var/lib/quasar) и правила брандмауэра для своих портов, но только если после остановки на порту никто больше не слушает.
 // Панели (3x-ui, x-ui и т. п.), Node.js, nginx и прочее остаётся как было.
-const UNITS = ['quasar-singbox', 'quasar-xray', 'quasar-sudoku', 'quasar-shadowquic', 'quasar-naive', 'quasar-photon', 'quasar-antohin', 'quasar-mieru', 'quasar-juicity', 'quasar-brook', 'quasar-restls', 'quasar-snell', 'quasar-tlsmirror'];
-const DIRS = ['/opt/quasar', '/opt/quasar-photon', '/opt/quasar-antohin', '/etc/quasar', '/var/lib/quasar'];
+const UNITS = ['quasar-singbox', 'quasar-xray', 'quasar-sudoku', 'quasar-shadowquic', 'quasar-naive', 'quasar-photon', 'quasar-antohin', 'quasar-mieru', 'quasar-juicity', 'quasar-brook', 'quasar-restls', 'quasar-snell', 'quasar-tlsmirror', 'quasar-nova'];
+const DIRS = ['/opt/quasar', '/opt/quasar-photon', '/opt/quasar-antohin', '/opt/quasar-nova', '/etc/quasar', '/var/lib/quasar'];
 
 function uninstallScript(ports = []) {
   const list = [...new Set(ports.map(String).filter((x) => /^\d{1,5}\/(tcp|udp)$/.test(x)))].join(' ');

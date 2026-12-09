@@ -105,7 +105,7 @@ function parseLink(text) {
 }
 
 // ---------- единая ссылка ----------
-const EXT = new Set(['warp', 'naive', 'shadowquic', 'sudoku', 'dnstt', 'photon', 'antohin', 'mieru', 'juicity', 'brook', 'restls', 'snell', 'tlsmirror']);   // протоколы внешних ядер: хранятся структурой, а не ссылкой
+const EXT = new Set(['warp', 'naive', 'shadowquic', 'sudoku', 'dnstt', 'photon', 'antohin', 'nova', 'nova2', 'mieru', 'juicity', 'brook', 'restls', 'snell', 'tlsmirror']);   // протоколы внешних ядер: хранятся структурой, а не ссылкой
 
 function packBundle({ name, host, items }) {
   const out = items.map((it) => {
