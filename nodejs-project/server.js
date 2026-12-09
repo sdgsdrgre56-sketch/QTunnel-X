@@ -23,6 +23,7 @@ const { Secret } = require('./lib/secret');
 const SHARE = require('./lib/share');
 const COREREG = require('./lib/cores');
 const DIAG = require('./lib/diag');
+const CARRIERS = require('./lib/carriers');
 const { installCore } = require('./lib/coreinstall');
 
 const UI_DIR = path.join(__dirname, 'ui');
@@ -251,8 +252,17 @@ function createApp({ dataDir, appDir = __dirname, token, core, pollMs = 1000, sy
       return { running: true, apps };
     },
     // «Диагностика»: где обрывается путь до интернета и до своего сервера (отчёт копируется и пересылается)
-    'POST /api/diag': async ({ host, hideIp = true, deep = true } = {}) => {
+    'POST /api/diag': async ({ host, hideIp = true, deep = true, carriers = false } = {}) => {
       if (diagJob.running) throw new Error('Диагностика уже идёт');
+      if (carriers) {
+        diagJob = { running: true, lines: [], text: '', at: Date.now(), kind: 'carriers' };
+        const job = diagJob;
+        (deps.probeCarriers || CARRIERS.probeCarriers)({ onLine: (l) => job.lines.push(l) })
+          .then((r) => { job.text = r.text; })
+          .catch((e) => { job.lines.push('Пробы оборвались: ' + e.message); job.text = job.lines.join('\n'); })
+          .finally(() => { job.running = false; });
+        return { running: true, lines: [], text: '' };
+      }
       let server = null;
       if (host) {
         const items = store.data.servers.filter((x) => x.host === host && !x.via6Of);
