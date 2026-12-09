@@ -283,7 +283,7 @@
     });
     return table;
   }
-  let resizeT = 0; window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => { render.lock = false; render(); }, 150); });
+  let resizeT = 0; window.addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(() => { const a = document.activeElement; if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName)) return; render.lock = false; render(); }, 150); });   // клавиатура меняет размер окна — при вводе не перерисовываем, иначе фокус и клавиатура слетают
   // Журнал соединений в реальном времени: что открылось, куда, через что и по какому правилу
   const hhmmss = (t) => new Date(t).toLocaleTimeString('ru-RU');
   function connLogCard(st) {
@@ -916,7 +916,7 @@
     if (S.pressed && Date.now() - (S.pressedAt || 0) < 1500) { S.pendingRender = true; return; }   // кнопка зажата: не подменяем её под пальцем
     // Не перерисовываем, пока человек печатает в поле — иначе пропадёт фокус.
     const a = document.activeElement;
-    if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.dataset.keep !== 'no' && render.lock) return;
+    if (a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.dataset.keep !== 'no') return;   // пока человек в текстовом поле — не пересоздаём DOM (иначе на Android слетает клавиатура)
     document.documentElement.dataset.skin = S.st.settings.skin;
     renderStatus(); renderNav(); renderRight();
     const main = document.getElementById('main');
