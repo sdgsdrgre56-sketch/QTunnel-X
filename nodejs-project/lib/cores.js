@@ -315,15 +315,16 @@ class ExtCore {
     const p = spawn(exe, args, { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     this.proc = p; this.port = port; this.name = path.basename(exe);
     let exited = null;
-    const onData = (d) => String(d).split(/\r?\n/).forEach((l) => l.trim() && this.log(`[${ad.title}] ${l.trim()}`));
+    const tail = [];
+    const onData = (d) => String(d).split(/\r?\n/).forEach((l) => { l = l.trim(); if (!l) return; this.log(`[${ad.title}] ${l}`); tail.push(l); if (tail.length > 10) tail.shift(); });
     p.stdout.on('data', onData); p.stderr.on('data', onData);
     p.once('error', (e) => { exited = e.message; });
     p.once('exit', (c) => { exited = 'код ' + c; if (this.proc === p) { this.proc = null; this.port = null; } });
     const t0 = Date.now();
     for (;;) {
-      if (exited) { this.proc = null; throw new Error(`Ядро «${ad.title}» не запустилось: ${exited}`); }
+      if (exited) { this.proc = null; const why = tail.slice(-4).join(' | '); throw new Error(`Ядро «${ad.title}» не запустилось: ${exited}${why ? ' — ' + why : ''}`); }
       if ((await tcpPing('127.0.0.1', port, 400)) !== null) break;
-      if (Date.now() - t0 > 15000) { await this.stop(); throw new Error(`Ядро «${ad.title}» запустилось, но не открыло порт`); }
+      if (Date.now() - t0 > 15000) { const why = tail.slice(-4).join(' | '); await this.stop(); throw new Error(`Ядро «${ad.title}» запустилось, но не открыло порт${why ? ' — ' + why : ''}`); }
       await new Promise((r) => setTimeout(r, 150));
     }
     return { port, procName: this.name };

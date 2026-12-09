@@ -96,7 +96,8 @@ jobs:
           } || { echo "::error::исходники dnstt не скачались"; exit 1; }
           cd /tmp/dnstt
           mkdir -p "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a" /tmp/dnstt-out
-          (cd dnstt-client && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libdnsttclient.so" .)
+          # -buildmode=pie: Android 10+ запускает только PIE-исполняемые файлы (обычный бинарник просто выходит с кодом 1)
+          (cd dnstt-client && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -buildmode=pie -trimpath -ldflags="-s -w" -o "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libdnsttclient.so" .)
           for A in amd64 arm64; do (cd dnstt-server && CGO_ENABLED=0 GOOS=linux GOARCH=$A go build -trimpath -ldflags="-s -w" -o /tmp/dnstt-out/dnstt-server-linux-$A .); done
           ls -la "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libdnsttclient.so" /tmp/dnstt-out
           gh release view dnstt-bin -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create dnstt-bin -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "dnstt для Квазара (DNS-туннель)" --notes "dnstt-server для установки DNS-туннеля Квазаром на сервер. Собрано из исходников dnstt (David Fifield, CC0)."
