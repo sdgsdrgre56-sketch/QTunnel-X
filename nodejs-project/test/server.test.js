@@ -985,3 +985,24 @@ test('«Проверить UDP до моего сервера»: нужен па
     assert.deepEqual(st.ok, [53]); assert.deepEqual(st.lines, ['UDP 53 ✓']); assert.ok(closed);
   } finally { await app.close(); }
 });
+
+test('DNS-туннель: установка по SSH добавляет профиль «через Яндекс DNS» и говорит, какие записи вписать у домена', async () => {
+  const { app, call } = await boot();
+  try {
+    let res = await call('POST', '/api/dnstt/install', { host: '203.0.113.40', domain: 'example.ru' });
+    assert.equal(res.status, 400); assert.match(res.json.error, /пароль SSH/);
+    res = await call('POST', '/api/dnstt/install', { host: '203.0.113.40', domain: 'не домен', password: 'x' });
+    assert.equal(res.status, 400); assert.match(res.json.error, /домен/);
+    let script = '';
+    app.deps.sshSession = async () => ({ async run(s, onLine) { script = s; ['QUASAR_LOG=Ключи туннеля созданы', 'QUASAR_DNSTT_IP=203.0.113.40', 'QUASAR_DNSTT_PUB=' + 'cd'.repeat(32), 'QUASAR_DONE=1'].forEach(onLine); return 0; }, close() {} });
+    res = await call('POST', '/api/dnstt/install', { host: '203.0.113.40', domain: 'https://Example.RU/', password: 'x' });
+    assert.equal(res.status, 200); assert.equal(res.json.tunnel, 't.example.ru');
+    let st; for (let i = 0; i < 50; i++) { st = (await call('GET', '/api/dnstt/install')).json; if (!st.running) break; await new Promise((r) => setTimeout(r, 20)); }
+    assert.ok(st.ok, st.lines.join('\n'));
+    assert.match(script, /t\.example\.ru 127\.0\.0\.1:1085/);
+    assert.deepEqual(st.records, ['ns-t.example.ru.  A   203.0.113.40', 't.example.ru.  NS  ns-t.example.ru.']);
+    const it = app.store.data.servers.find((x) => x.proto === 'dnstt');
+    assert.equal(it.host, 't.example.ru'); assert.equal(it.x.pubkey, 'cd'.repeat(32)); assert.equal(it.x.resolver, 'udp:77.88.8.8:53');
+    assert.ok(st.lines.some((l) => /добавь две записи/.test(l)));
+  } finally { await app.close(); }
+});

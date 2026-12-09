@@ -15,6 +15,7 @@ const { SysProxy } = require('./lib/sysproxy');
 const { portsFor, freeRandomPorts, PORT_ORDER } = require('./lib/serverconf');
 const ACCESS = require('./lib/access');
 const UDPP = require('./lib/udpprobe');
+const DNSTTI = require('./lib/dnsttinstall');
 const REAL = require('./lib/reality');
 const UNINST = require('./lib/uninstall');
 const NOVAI = require('./lib/novainstall');
@@ -116,6 +117,7 @@ function createApp({ dataDir, appDir = __dirname, token, core, pollMs = 1000, sy
   let job = { running: false, servers: [], link: '' };
   let pingProg = { running: false, total: 0, done: 0 };
   let diagJob = { running: false, lines: [], text: '', at: 0 };
+  let dnsttJob = { running: false, lines: [], ok: false, records: [], tunnel: '', at: 0 };   // установка DNS-туннеля
   let udpJob = { running: false, lines: [], text: '', ok: [], at: 0 };   // «Проверить UDP до моего сервера»
   let accessJob = { running: false, lines: [], text: '', variants: [], found: null, at: 0 };   // «Поиск доступа»   // «Диагностика»   // шкала «пинг идёт: n из N»
   let ipCache = { at: 0, v: null };
@@ -313,6 +315,40 @@ function createApp({ dataDir, appDir = __dirname, token, core, pollMs = 1000, sy
       return { running: true, lines: [] };
     },
     'GET /api/access/udp': async () => udpJob,
+    // DNS-туннель: на сервер ставится dnstt (UDP 53), в список — профиль «через Яндекс DNS». Домен — твой, поддомен t делегируется серверу
+    'POST /api/dnstt/install': async ({ host, domain, port, username, password, resolver = 'udp:77.88.8.8:53', mtu = 1000 } = {}) => {
+      if (dnsttJob.running) throw new Error('Установка уже идёт');
+      host = String(host || '').trim(); domain = String(domain || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/\.$/, '');
+      if (!HOST_OK.test(host)) throw new Error('Впиши IP сервера');
+      if (!DNSTTI.DOMAIN_RE.test(domain)) throw new Error('Впиши свой домен (пример: example.ru)');
+      const acc = store.data.access[host];
+      if (!acc && !password) throw new Error('Нужен пароль SSH (доступ к этому серверу не сохранён)');
+      const pw = password || await secret.unprotect(acc.secret);
+      const rec = DNSTTI.dnsRecords(domain, host);
+      const script = DNSTTI.installScript({ tunnel: rec.tunnel, mtu: Number(mtu) || 1000 });
+      dnsttJob = { running: true, lines: [], ok: false, records: rec.records, tunnel: rec.tunnel, at: Date.now() };
+      const job = dnsttJob, say = (l) => job.lines.push(l);
+      (async () => {
+        const t = deps.sshSession ? await deps.sshSession(host) : M.sshTransport({ host, port: Number(port) || (acc && acc.port) || 22, username: String(username || (acc && acc.username) || 'root'), password: pw, expectedFingerprint: acc && acc.fingerprint });
+        const out = [];
+        try { say('Ставлю DNS-туннель на сервер (dnstt, UDP 53)…'); await t.run(script, (l) => { out.push(l); const m = /^QUASAR_LOG=(.*)$/.exec(l); if (m) say('  ' + m[1]); }); }
+        finally { try { t.close(); } catch { /* уже */ } }
+        const r = DNSTTI.parseOutput(out);
+        const recs = DNSTTI.dnsRecords(domain, r.ip || host);
+        job.records = recs.records;
+        const group = ((store.data.servers.find((x) => x.host === host) || {}).group || host) + ' · DNS-туннель';
+        store.replaceHost(recs.tunnel, [{ proto: 'dnstt', name: group, host: recs.tunnel, port: 53, x: { pubkey: r.pub, resolver: String(resolver) } }], group);
+        store.save();
+        job.ok = true;
+        say('Готово: профиль «' + group + '» добавлен в список серверов.');
+        say('Теперь у регистратора домена ' + domain + ' добавь две записи (DNS-записи домена):');
+        recs.records.forEach((x) => say('    ' + x));
+        say('Записи начинают работать через 5 минут — 24 часа. Потом нажми «Пуск» у профиля DNS-туннеля.');
+      })().catch((e) => { say('Не получилось: ' + (M.friendly ? M.friendly(e) : e.message)); })
+        .finally(() => { job.running = false; });
+      return { running: true, lines: [], records: rec.records, tunnel: rec.tunnel };
+    },
+    'GET /api/dnstt/install': async () => dnsttJob,
     'GET /api/diag': async () => ({ running: diagJob.running, lines: diagJob.lines, text: diagJob.text, at: diagJob.at }),
     'POST /api/ping': async ({ ids, mode, site, game }) => {
       let target = null, gtarget = null;

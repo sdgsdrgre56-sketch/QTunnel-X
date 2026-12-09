@@ -504,6 +504,7 @@
     try { S.acc = await api('GET', '/api/access/scan'); if (!S.acc.running && S.acc.variants) S.accPick = new Set(S.acc.variants.map((v) => v.id)); render(); } catch { /* Квазар занят */ }
   }
   setInterval(loadAccess, 1000);
+  setInterval(async () => { if (S.tab !== 'find' || !S.dnstt || !S.dnstt.running) return; try { S.dnstt = await api('GET', '/api/dnstt/install'); render(); } catch { /* занят */ } }, 1000);
   setInterval(async () => { if (S.tab !== 'find' || !S.udp || !S.udp.running) return; try { S.udp = await api('GET', '/api/access/udp'); render(); } catch { /* занят */ } }, 1000);
   function findTab() {
     const a = S.acc || { running: false, lines: [], variants: [] };
@@ -526,6 +527,16 @@
           a.running ? null : el('label', { class: 'check', title: 'Перебрать все TCP-порты наружу, а не 44 избранных: вдруг провайдер открыл какой-то редкий. 2–6 минут.' }, el('input', { type: 'checkbox', checked: S.accFull ? true : null, onchange: (e) => { S.accFull = e.target.checked; } }), ' все 65 535 портов'),
           a.text ? btn('Скопировать отчёт', async () => { try { await navigator.clipboard.writeText(a.text); toast('Отчёт скопирован'); } catch { toast('Не получилось скопировать', true); } }) : null)),
       a.lines.length ? el('div', { class: 'card' }, el('pre', { class: 'diag-out', 'data-log': 'acc', text: a.lines.join('\n') })) : null,
+      el('div', { class: 'card' + (a.found && a.found.dnsYa ? ' good' : '') },
+        el('h2', { text: 'DNS-туннель через Яндекс DNS' }),
+        el('div', { class: 'note', text: 'Когда открыт только разрешённый DNS (в «Поиске доступа» — «РАБОЧИЙ ПУТЬ: DNS-туннель»). Телефон шлёт DNS-запросы в Яндекс 77.88.8.8, Яндекс сам передаёт их твоему серверу — провайдер видит только DNS к Яндексу. Медленно (10–50 КБ/с): мессенджеры, почта, текст. Нужны: твой домен (любой, ~200 ₽/год) и сервер, уже поставленный Квазаром. На сервере занимается только UDP 53 (если там уже свой DNS-сервер — установка остановится, ничего не сломав).' }),
+        el('div', { class: 'grid2' }, inp('domain', 'Твой домен', 'text', 'example.ru'), inp('host', 'IP сервера', 'text', '203.0.113.5'), inp('port', 'Порт SSH', 'number', '22'), inp('password', 'Пароль (если не сохранён)', 'password')),
+        el('div', { class: 'row' }, el('label', { for: 'dt-res', text: 'Через какой DNS:' }),
+          el('select', { id: 'dt-res', onchange: (e) => { f.resolver = e.target.value; } },
+            [['udp:77.88.8.8:53', 'Яндекс, обычный DNS (UDP 53)'], ['dot:77.88.8.8:853', 'Яндекс, DNS поверх TLS (853)'], ['udp:77.88.8.1:53', 'Яндекс запасной (77.88.8.1)']].map(([v, t]) => el('option', { value: v, selected: (f.resolver || 'udp:77.88.8.8:53') === v ? true : null, text: t })))),
+        el('div', { class: 'row' }, S.dnstt && S.dnstt.running ? el('span', { class: 'mid', text: 'Ставлю DNS-туннель…' }) : btn('Поставить DNS-туннель', () => act('dnstt', async () => { S.dnstt = await api('POST', '/api/dnstt/install', { host: f.host.trim(), domain: (f.domain || '').trim(), port: Number(f.port) || 22, username: f.username.trim() || 'root', password: f.password || undefined, resolver: f.resolver || 'udp:77.88.8.8:53' }); }), 'primary'),
+          S.dnstt && S.dnstt.records && S.dnstt.records.length && !S.dnstt.running ? btn('Скопировать записи для домена', async () => { try { await navigator.clipboard.writeText(S.dnstt.records.join('\n')); toast('Записи скопированы'); } catch { toast('Не получилось скопировать', true); } }) : null),
+        S.dnstt && S.dnstt.lines && S.dnstt.lines.length ? el('pre', { class: 'diag-out', 'data-log': 'dnstt', text: S.dnstt.lines.join('\n') }) : null),
       el('div', { class: 'card' },
         el('h2', { text: 'Проверить UDP до моего сервера' }),
         el('div', { class: 'note', text: 'Решающая проверка для белых списков: проходит ли UDP (порт 53 — как DNS, 123, 443, 500, 4500, 3478…) до ТВОЕГО сервера. Квазар на 3 минуты ставит на сервер маленький отражатель (python3), шлёт пакеты и снимает его. Ничего на сервере не меняется, занятые порты пропускаются. Если доступ к серверу сохранён — пароль не нужен.' }),

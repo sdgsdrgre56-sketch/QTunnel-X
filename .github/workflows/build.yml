@@ -82,6 +82,22 @@ jobs:
       # 4) Ядра протоколов
       - name: Fetch cores
         run: ./tools/fetch-cores.sh
+      - uses: actions/setup-go@v5
+        with: { go-version: '1.23', cache: false }
+      # DNS-туннель: dnstt-client в APK (статичный linux/arm64 работает на Android; DNS-резолвер Go не нужен — адреса IP),
+      # dnstt-server для серверов — в релиз dnstt-bin (оттуда его скачивает установка на сервере). Исходники — у автора dnstt.
+      - name: Build dnstt (client for APK, server for releases)
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          set -e
+          git clone --depth 1 https://www.bamsoftware.com/git/dnstt.git /tmp/dnstt || git clone --depth 1 https://github.com/net4people/dnstt.git /tmp/dnstt || { echo "::warning::исходники dnstt не скачались — DNS-туннель в этой сборке без клиента"; exit 0; }
+          cd /tmp/dnstt
+          mkdir -p "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a" /tmp/dnstt-out
+          (cd dnstt-client && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libdnsttclient.so" .)
+          for A in amd64 arm64; do (cd dnstt-server && CGO_ENABLED=0 GOOS=linux GOARCH=$A go build -trimpath -ldflags="-s -w" -o /tmp/dnstt-out/dnstt-server-linux-$A .); done
+          ls -la "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libdnsttclient.so" /tmp/dnstt-out
+          gh release view dnstt-bin -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || gh release create dnstt-bin -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "dnstt для Квазара (DNS-туннель)" --notes "dnstt-server для установки DNS-туннеля Квазаром на сервер. Собрано из исходников dnstt (David Fifield, CC0)."
+          gh release upload dnstt-bin /tmp/dnstt-out/dnstt-server-linux-amd64 /tmp/dnstt-out/dnstt-server-linux-arm64 -R "$GITHUB_REPOSITORY" --clobber
 
       - name: Build APK
         run: gradle :app:assembleDebug --no-daemon

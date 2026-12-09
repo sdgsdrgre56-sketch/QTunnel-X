@@ -193,16 +193,22 @@ const CORES = {
     },
   },
   dnstt: {
-    title: 'DNS-туннель (запасной канал)', tag: 'аварийный', manual: 'Нужен dnstt-client: собери из исходников (Go) и положи dnstt-client.exe в папку bin\\cores\\dnstt',
+    title: 'DNS-туннель (запасной канал)', tag: 'аварийный', manual: 'В Квазаре для Android dnstt-client уже внутри. На ПК: собери dnstt-client из исходников (Go) и положи dnstt-client.exe в папку bin\\cores\\dnstt',
     exe: 'dnstt-client',
     about: 'Туннель внутри DNS-запросов (DNSTT, как в SlipNet): медленный, но живёт, когда режут всё, кроме DNS. Нужен свой сервер dnstt с SOCKS на выходе. Запускается отдельным процессом (у SlipNet лицензия AGPL).',
     protocols: 'DNSTT', verified: false, experimental: true,
-    fields: [['domain', 'Домен туннеля'], ['pubkey', 'Публичный ключ'], ['resolver', 'DoH-адрес (https://…)']],
-    makeItem: (v) => ({ proto: 'dnstt', host: host_(v.domain), port: 53, x: { pubkey: need(v.pubkey, 'Публичный ключ'), resolver: need(v.resolver, 'DoH-адрес') } }),
+    fields: [['domain', 'Домен туннеля (t.example.ru)'], ['pubkey', 'Публичный ключ (64 hex)'], ['resolver', 'Через какой DNS: udp:77.88.8.8:53, dot:77.88.8.8:853 или https://…']],
+    makeItem: (v) => ({ proto: 'dnstt', host: host_(v.domain), port: 53, x: { pubkey: need(v.pubkey, 'Публичный ключ'), resolver: need(v.resolver, 'DNS для туннеля') } }),
     handles: (it) => it.proto === 'dnstt',
     make(it, port) {
-      if (!/^https:\/\//.test(it.x.resolver)) throw new Error('DoH-адрес должен начинаться с https://');
-      return { args: ['-doh', it.x.resolver, '-pubkey-file', '{pub}', it.host, `127.0.0.1:${port}`], files: [{ name: 'pub.key', content: it.x.pubkey + '\n', key: 'pub' }] };
+      // Через какой DNS идёт туннель: обычный (UDP 53), поверх TLS или поверх HTTPS. IP, а не имя: на Android у Go нет системного DNS
+      const r = String(it.x.resolver || '').trim(); let mode;
+      if (/^https:\/\//.test(r)) mode = ['-doh', r];
+      else if (/^dot:/.test(r)) mode = ['-dot', r.slice(4)];
+      else if (/^(udp:)?\d{1,3}(\.\d{1,3}){3}(:\d{1,5})?$/.test(r)) { const a = r.replace(/^udp:/, ''); mode = ['-udp', /:\d+$/.test(a) ? a : a + ':53']; }
+      else throw new Error('DNS для туннеля: udp:77.88.8.8:53, dot:77.88.8.8:853 или https://…');
+      if (!/^[0-9a-f]{64}$/i.test(it.x.pubkey || '')) throw new Error('Публичный ключ DNS-туннеля: 64 знака hex');
+      return { args: [...mode, '-pubkey-file', '{pub}', it.host, `127.0.0.1:${port}`], files: [{ name: 'pub.key', content: it.x.pubkey + '\n', key: 'pub' }] };
     },
   },
   photon: {
