@@ -948,3 +948,25 @@ test('скачивание через прокси: поток, который �
     await assert.rejects(NET.downloadVia({ proxyPort: srv.address().port, timeout: 1500 }), /замер|не пошли|закрылось|TLS|socket/i);
   } finally { srv.close(); }
 });
+
+test('«Поиск доступа»: установка с найденными портами и маскировкой (custom), остальные — случайные; поиск идёт фоном', async () => {
+  const { app, call } = await boot();
+  try {
+    let seen;
+    app.deps.deployServer = async (params) => { seen = params; return { link: bundle() }; };
+    let res = await call('POST', '/api/deploy', { servers: [{ host: '203.0.113.21', password: 'x', portMode: 'custom', ports: { vless: 443, xhttp: 8443, hysteria2: 443 }, realitySni: 'vk.com', certSni: 'vk.com', shadowtlsSni: 'vk.com' }] });
+    assert.equal(res.status, 200);
+    for (let i = 0; i < 100 && !seen; i++) await new Promise((r2) => setTimeout(r2, 20));
+    assert.equal(seen.ports.vless, 443); assert.equal(seen.ports.xhttp, 8443); assert.equal(seen.ports.hysteria2, 443, 'TCP 443 и UDP 443 уживаются');
+    assert.ok(seen.ports.trojan >= 20000 && seen.ports.trojan <= 60999);
+    assert.equal(seen.avoidBusy, true); assert.equal(seen.certSni, 'vk.com'); assert.equal(seen.shadowtlsSni, 'vk.com');
+    for (let i = 0; i < 100 && app.deps && (await call('GET', '/api/state')).json.job && (await call('GET', '/api/state')).json.job.running; i++) await new Promise((r2) => setTimeout(r2, 20));
+    res = await call('POST', '/api/deploy', { servers: [{ host: '203.0.113.22', password: 'x', portMode: 'custom', ports: { vless: 70000 } }] });
+    assert.equal(res.status, 400); assert.match(res.json.error, /порт для vless/);
+    app.deps.findAccess = async ({ onLine }) => { onLine('строка'); return { text: 'строка', variants: [{ id: 'tcp', title: 'T', why: 'w', ports: { vless: 443 } }], found: { tcp: [443] } }; };
+    res = await call('POST', '/api/access/scan');
+    assert.equal(res.status, 200);
+    let st; for (let i = 0; i < 50; i++) { st = (await call('GET', '/api/access/scan')).json; if (!st.running) break; await new Promise((r2) => setTimeout(r2, 20)); }
+    assert.equal(st.variants[0].ports.vless, 443); assert.deepEqual(st.lines, ['строка']);
+  } finally { await app.close(); }
+});

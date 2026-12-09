@@ -29,13 +29,20 @@ function portsFor(mode, base, rand = (n) => crypto.randomBytes(n)) {
   throw new Error('Неизвестный режим портов');
 }
 
-// Случайные высокие порты, которые не заняты на сервере (busy — порты чужих программ) и не совпадают с портом SSH
+// Порты протоколов, которые не заняты на сервере. busy: «443», «443/tcp», «443/udp» (без протокола — занят и TCP, и UDP);
+// keep — TCP-порты, которые трогать нельзя (SSH, 80). TCP и UDP с одним номером — разные порты: VLESS на TCP 443 и
+// Hysteria2 на UDP 443 уживаются. Shadowsocks слушает и TCP, и UDP. Отсутствующие порты выбираются случайно (20000–60999).
+const UDP_KEYS = new Set(['hysteria2', 'tuic', 'juicity', 'shadowquic']);
 function freeRandomPorts(ports, busy = [], keep = [], rand = (n) => crypto.randomBytes(n)) {
-  const taken = new Set([...busy, ...keep].map(Number)), out = {};
+  const T = new Set(), U = new Set();
+  for (const b of busy) { const m = /^(\d+)(?:\/(tcp|udp))?$/.exec(String(b)); if (!m) continue; const n = Number(m[1]); if (m[2] !== 'udp') T.add(n); if (m[2] !== 'tcp') U.add(n); }
+  for (const k of keep) T.add(Number(k));
+  const sets = (k) => (k === 'shadowsocks' ? [T, U] : UDP_KEYS.has(k) ? [U] : [T]);
+  const out = {};
   for (const k of PORT_ORDER) {
     let p = ports[k];
-    while (!p || taken.has(p)) p = 20000 + (rand(2).readUInt16BE(0) % 41000);
-    taken.add(p); out[k] = p;
+    while (!(p > 0 && p < 65536) || sets(k).some((x) => x.has(p))) p = 20000 + (rand(2).readUInt16BE(0) % 41000);
+    sets(k).forEach((x) => x.add(p)); out[k] = p;
   }
   return { ...ports, ...out };
 }

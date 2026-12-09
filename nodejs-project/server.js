@@ -12,7 +12,8 @@ const { Core } = require('./lib/core');
 const { buildClientConfig } = require('./lib/clientconf');
 const NET = require('./lib/net');
 const { SysProxy } = require('./lib/sysproxy');
-const { portsFor } = require('./lib/serverconf');
+const { portsFor, freeRandomPorts, PORT_ORDER } = require('./lib/serverconf');
+const ACCESS = require('./lib/access');
 const REAL = require('./lib/reality');
 const UNINST = require('./lib/uninstall');
 const NOVAI = require('./lib/novainstall');
@@ -113,7 +114,8 @@ function createApp({ dataDir, appDir = __dirname, token, core, pollMs = 1000, sy
   const pings = new Map();                      // id -> { ms, at }
   let job = { running: false, servers: [], link: '' };
   let pingProg = { running: false, total: 0, done: 0 };
-  let diagJob = { running: false, lines: [], text: '', at: 0 };   // «Диагностика»   // шкала «пинг идёт: n из N»
+  let diagJob = { running: false, lines: [], text: '', at: 0 };
+  let accessJob = { running: false, lines: [], text: '', variants: [], found: null, at: 0 };   // «Поиск доступа»   // «Диагностика»   // шкала «пинг идёт: n из N»
   let ipCache = { at: 0, v: null };
   let lastTotals = { down: 0, up: 0 };
   let session = { down: 0, up: 0 };
@@ -277,6 +279,18 @@ function createApp({ dataDir, appDir = __dirname, token, core, pollMs = 1000, sy
         .finally(() => { job.running = false; });
       return { running: true, lines: [], text: '' };
     },
+    // «Поиск доступа»: без своего сервера — что провайдер пропускает наружу, и готовые варианты установки
+    'POST /api/access/scan': async () => {
+      if (accessJob.running) throw new Error('Поиск уже идёт');
+      accessJob = { running: true, lines: [], text: '', variants: [], found: null, at: Date.now() };
+      const job = accessJob;
+      (deps.findAccess || ACCESS.findAccess)({ onLine: (l) => job.lines.push(l) })
+        .then((r) => { job.text = r.text; job.variants = r.variants; job.found = r.found; })
+        .catch((e) => { job.lines.push('Поиск оборвался: ' + e.message); job.text = job.lines.join('\n'); })
+        .finally(() => { job.running = false; });
+      return { running: true, lines: [], text: '', variants: [] };
+    },
+    'GET /api/access/scan': async () => accessJob,
     'GET /api/diag': async () => ({ running: diagJob.running, lines: diagJob.lines, text: diagJob.text, at: diagJob.at }),
     'POST /api/ping': async ({ ids, mode, site, game }) => {
       let target = null, gtarget = null;
@@ -575,13 +589,21 @@ function createApp({ dataDir, appDir = __dirname, token, core, pollMs = 1000, sy
         if (!x.password && !x.privateKey) throw new Error(label + 'нужен пароль или ключ');
         const name = String(x.name || '').trim().slice(0, 40) || undefined;
         let ports;
-        try { ports = portsFor(x.portMode || 'default', x.basePort); } catch (e) { throw new Error(label + e.message); }
+        try {
+          if (x.portMode === 'custom') {
+            // «Поиск доступа»: порты, которые сканер нашёл проходящими; недостающие — случайные высокие
+            const want = {};
+            for (const [k, v] of Object.entries(x.ports || {})) { const n = Number(v); if (!PORT_ORDER.includes(k) || !Number.isInteger(n) || n < 1 || n > 65535) throw new Error(`порт для ${k}: число от 1 до 65535`); want[k] = n; }
+            ports = freeRandomPorts(want, [], [port]);
+          } else ports = portsFor(x.portMode || 'default', x.basePort);
+        } catch (e) { throw new Error(label + e.message); }
         if (Object.values(ports).includes(port)) throw new Error(label + `порт SSH ${port} попадает в порты протоколов, выбери другой начальный порт`);
         const realitySni = String(x.realitySni || '').trim().toLowerCase();
         if (realitySni && !REAL.HOST_RE.test(realitySni)) throw new Error(label + 'неверный сайт для маскировки');
         const ip6in = String(x.ip6 || '').trim().replace(/^\[|\]$/g, '');
         if (ip6in && !IP6.isPublic6(ip6in)) throw new Error(label + 'IPv6 неверный (пример: 2a01:4f9:c012::1)');
-        return { params: { avoidBusy: (x.portMode || 'default') === 'random', ip6: ip6in || undefined, host, port, username, password: x.password || undefined, privateKey: x.privateKey || undefined, name, domain: x.domain || undefined, email: x.email || undefined, ports, realitySni: realitySni || undefined, remember: !!x.remember, useWarp: !!x.useWarp },
+        const sniOk = (v) => (REAL.HOST_RE.test(String(v || '')) ? String(v).toLowerCase() : undefined);
+        return { params: { avoidBusy: ['random', 'custom'].includes(x.portMode || 'default'), certSni: x.portMode === 'custom' ? sniOk(x.certSni) : undefined, shadowtlsSni: x.portMode === 'custom' ? sniOk(x.shadowtlsSni) : undefined, realityForce: x.portMode === 'custom' && !!realitySni ? true : undefined, ip6: ip6in || undefined, host, port, username, password: x.password || undefined, privateKey: x.privateKey || undefined, name, domain: x.domain || undefined, email: x.email || undefined, ports, realitySni: realitySni || undefined, remember: !!x.remember, useWarp: !!x.useWarp },
           rec: { host, name: name || host, status: 'wait', logs: [], error: '', added: 0, link: '' } };
       });
       const hostsAfter = new Set([...store.hosts(), ...tasks.map((t) => t.params.host)]);

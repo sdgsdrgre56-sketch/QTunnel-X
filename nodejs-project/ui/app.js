@@ -97,7 +97,7 @@
   }
 
   function renderNav() {
-    const tabs = [['servers', 'Серверы'], ['mine', 'Мои серверы'], ['added', 'Добавленные'], ['tools', 'Инструменты'], ['diag', 'Диагностика'], ['traffic', 'Трафик'], ['cores', 'Ядра'], ['routes', 'Маршруты'], ['share', 'Раздача'], ['log', 'Журнал'], ['prefs', 'Настройки']];
+    const tabs = [['servers', 'Серверы'], ['mine', 'Мои серверы'], ['find', 'Поиск доступа'], ['added', 'Добавленные'], ['tools', 'Инструменты'], ['diag', 'Диагностика'], ['traffic', 'Трафик'], ['cores', 'Ядра'], ['routes', 'Маршруты'], ['share', 'Раздача'], ['log', 'Журнал'], ['prefs', 'Настройки']];
     document.getElementById('nav').replaceChildren(...tabs.map(([k, t]) => el('button', { type: 'button', class: S.tab === k ? 'active' : '', onclick: () => { S.tab = k; if (k === 'traffic') loadTraffic(); render(); } }, t)));
   }
 
@@ -498,6 +498,43 @@
     ];
   }
 
+  // «Поиск доступа»: сначала без сервера — что провайдер пропускает наружу; потом «Добавить сервер» с найденными портами и маскировкой
+  async function loadAccess() {
+    if (S.tab !== 'find' || !S.acc || !S.acc.running) return;
+    try { S.acc = await api('GET', '/api/access/scan'); if (!S.acc.running && S.acc.variants) S.accPick = new Set(S.acc.variants.map((v) => v.id)); render(); } catch { /* Квазар занят */ }
+  }
+  setInterval(loadAccess, 1000);
+  function findTab() {
+    const a = S.acc || { running: false, lines: [], variants: [] };
+    if (!S.accForm) S.accForm = { host: '', port: '22', username: 'root', password: '', name: '', remember: true };
+    const f = S.accForm, picked = (a.variants || []).filter((v) => S.accPick && S.accPick.has(v.id));
+    const merged = () => { const ports = {}, o = {}; for (const v of picked) { for (const [k, p] of Object.entries(v.ports)) if (!(k in ports)) ports[k] = p; for (const k of ['realitySni', 'certSni', 'shadowtlsSni']) if (v[k] && !o[k]) o[k] = v[k]; } return { ports, ...o }; };
+    const install = () => act('accinst', async () => {
+      if (!f.host.trim()) throw new Error('Впиши IP сервера');
+      if (!f.password) throw new Error('Впиши пароль SSH');
+      const m = merged();
+      await api('POST', '/api/deploy', { servers: [{ host: f.host.trim(), port: Number(f.port) || 22, username: f.username.trim() || 'root', password: f.password, name: f.name.trim() || undefined, remember: !!f.remember, portMode: 'custom', ports: m.ports, realitySni: m.realitySni, certSni: m.certSni, shadowtlsSni: m.shadowtlsSni }] });
+      f.password = ''; S.tab = 'mine'; toast('Ставлю сервер с найденными вариантами — ход установки на вкладке «Мои серверы»');
+    });
+    const inp = (k, label, type = 'text', ph = '') => el('label', { class: 'field' }, el('span', { text: label }), el('input', { type, value: f[k], placeholder: ph, autocomplete: 'off', oninput: (e) => { f[k] = e.target.value; } }));
+    return [
+      el('div', { class: 'card' },
+        el('h2', { text: 'Поиск доступа' }),
+        el('div', { class: 'note', text: 'Сервер пока не нужен. Квазар сам проверит, что твой провайдер пропускает наружу: 44 порта TCP, ' + '~70 имён сайтов (SNI) на зарубежный и российский адрес, QUIC и UDP звонков, «заморозку» долгих соединений и DNS. Потом предложит варианты и поставит сервер ровно под них — ничего из уже установленного на сервере не трогая (занятые порты обходит).' }),
+        el('div', { class: 'row' }, a.running ? el('span', { class: 'mid', text: 'Ищу… ' + a.lines.filter((l) => /^\s{2}/.test(l)).length + ' проверок' }) : btn(a.lines.length ? 'Искать снова' : 'Начать поиск', () => act('accscan', async () => { S.acc = await api('POST', '/api/access/scan'); }), 'primary'),
+          a.text ? btn('Скопировать отчёт', async () => { try { await navigator.clipboard.writeText(a.text); toast('Отчёт скопирован'); } catch { toast('Не получилось скопировать', true); } }) : null)),
+      a.lines.length ? el('div', { class: 'card' }, el('pre', { class: 'diag-out', 'data-log': 'acc', text: a.lines.join('\n') })) : null,
+      !a.running && a.variants && a.variants.length ? el('div', { class: 'card good' },
+        el('h2', { text: 'Найдено — добавить сервер' }),
+        ...a.variants.map((v) => el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: S.accPick && S.accPick.has(v.id) ? true : null, onchange: (e) => { if (e.target.checked) S.accPick.add(v.id); else S.accPick.delete(v.id); render(); } }), ' ', el('b', { text: v.title }), el('span', { class: 'muted', text: ' — ' + v.why }))),
+        el('div', { class: 'note', text: 'Впиши свой сервер (чистый Linux: Debian, Ubuntu…). Остальные протоколы тоже встанут — на случайные высокие порты. Пароль нужен только на время установки.' }),
+        el('div', { class: 'grid2' }, inp('host', 'IP сервера', 'text', '203.0.113.5'), inp('port', 'Порт SSH', 'number', '22'), inp('username', 'Пользователь', 'text', 'root'), inp('password', 'Пароль', 'password'), inp('name', 'Название (своё)', 'text', 'Мой сервер')),
+        el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: f.remember ? true : null, onchange: (e) => { f.remember = e.target.checked; } }), ' запомнить доступ (для «Тревоги» и автоподбора)'),
+        el('div', { class: 'row' }, btn('Установить с найденными вариантами', install, 'primary', picked.length ? {} : { disabled: true })),
+        picked.length ? el('div', { class: 'note', text: 'Порты: ' + Object.entries(merged().ports).map(([k, p]) => `${k} ${p}`).join(', ') + (merged().realitySni ? ` · маскировка ${merged().realitySni}` : '') }) : null) : null,
+    ];
+  }
+
   // «Диагностика»: где обрывается путь до интернета и до сервера. Отчёт копируется и пересылается.
   async function loadDiag() {
     if (S.tab !== 'diag' || !S.diag || !S.diag.running) return;
@@ -862,7 +899,7 @@
     document.documentElement.dataset.skin = S.st.settings.skin;
     renderStatus(); renderNav(); renderRight();
     const main = document.getElementById('main');
-    const tab = { servers: serversTab, traffic: trafficTab, cores: coresTab, routes: routesTab, share: shareTab, mine: mineTab, added: addedTab, diag: diagTab, tools: toolsTab, log: logTab, prefs: prefsTab }[S.tab];
+    const tab = { servers: serversTab, traffic: trafficTab, cores: coresTab, routes: routesTab, share: shareTab, mine: mineTab, find: findTab, added: addedTab, diag: diagTab, tools: toolsTab, log: logTab, prefs: prefsTab }[S.tab];
     const su = S.st.setup || {}, run = [su.singbox, su.ssh2].filter((x) => x && x.status !== 'ok');
     const banner = run.length ? el('div', { class: 'card ' + (run.some((x) => x.status === 'error') ? 'alert' : '') }, el('b', { text: 'Первый запуск' }),
       ...run.map((x) => el('div', { class: 'note ' + (x.status === 'error' ? 'bad' : 'mid'), text: (x.status === 'error' ? 'Ошибка: ' : '') + x.msg }))) : null;

@@ -70,6 +70,7 @@ async function probeCarriers(deps0 = {}) {
     // Рекурсия системного резолвера (как в DNS-туннеле через резолвер провайдера): случайное имя → должно вернуть NXDOMAIN
     dnsRecursion: async (label) => {
       const t0 = ms0();
+      try { await require('dns').promises.resolve4('ya.ru'); } catch (e) { return { ok: false, err: 'DNS не находит даже ya.ru: ' + why(e) }; }
       try { await require('dns').promises.resolve4(label); return { ok: true, ms: msSince(t0), rcode: 0 }; }
       catch (e) { return e.code === 'ENOTFOUND' ? { ok: true, ms: msSince(t0), rcode: 3 } : { ok: false, err: why(e) }; }
     },

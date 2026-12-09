@@ -9,11 +9,12 @@ for T in t u; do ss -Hln"$T"p 2>/dev/null | while read -r L; do
   P=$(echo "$L" | awk '{print $4}' | sed -E 's/.*[:.]([0-9]+)$/\1/')
   PID=$(echo "$L" | grep -oE 'pid=[0-9]+' | head -1 | cut -d= -f2)
   if [ -n "$PID" ] && grep -q 'quasar-' /proc/$PID/cgroup 2>/dev/null; then continue; fi
-  case "$P" in ''|*[!0-9]*) ;; *) echo "QUASAR_USED=$P" ;; esac
+  case "$P" in ''|*[!0-9]*) ;; *) echo "QUASAR_USED=$P/$( [ $T = t ] && echo tcp || echo udp )" ;; esac
 done; done
 echo QUASAR_PROBE_DONE=1
 `;
-function parseBusy(lines) { return [...new Set(lines.map((l) => /^QUASAR_USED=(\d{1,5})$/.exec(l)).filter(Boolean).map((m) => Number(m[1])).filter((p) => p > 0 && p < 65536))]; }
+// «443/tcp», «53/udp» (старый формат без протокола — «443»)
+function parseBusy(lines) { return [...new Set(lines.map((l) => /^QUASAR_USED=(\d{1,5})(\/(?:tcp|udp))?$/.exec(l)).filter((m) => m && Number(m[1]) > 0 && Number(m[1]) < 65536).map((m) => m[1] + (m[2] || '')))]; }
 const { installScript } = require('./script');
 const { packBundle, toSubscription } = require('./links');
 
@@ -80,7 +81,7 @@ async function deployServer(params0, deps = {}) {
       const busy = parseBusy(lines);
       const before = JSON.stringify(params.ports);
       params = { ...params, ports: freeRandomPorts(params.ports, busy, [params.port || 22, 80]) };
-      onLog(`На сервере уже заняты порты: ${busy.length ? busy.sort((a, b) => a - b).join(', ') : 'нет'}. Их не трогаю` + (JSON.stringify(params.ports) !== before ? ' — свои порты выбрал мимо них' : ''));
+      onLog(`На сервере уже заняты порты: ${busy.length ? busy.sort((a, b) => parseInt(a, 10) - parseInt(b, 10)).join(', ') : 'нет'}. Их не трогаю` + (JSON.stringify(params.ports) !== before ? ' — свои порты выбрал мимо них' : ''));
     } catch (e) { if (!deps.transport) { try { transport.close(); } catch { /* уже закрыто */ } } throw new Error(friendly(e)); }
   }
   const plan = buildServerPlan({ host: params.host, name: params.name, domain: params.domain, email: params.email, ports: params.ports, hy2Obfs: params.hy2Obfs, realitySni: params.realitySni, realityCandidates: params.realityCandidates, realityForce: params.realityForce, realityTimings: params.realityTimings, shadowtlsSni: params.shadowtlsSni, shadowquicSni: params.shadowquicSni, certSni: params.certSni });

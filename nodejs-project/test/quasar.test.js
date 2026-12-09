@@ -159,7 +159,11 @@ test('установка со случайными портами: порты ч
   assert.equal(new Set(used).size, used.length, 'порты не повторяются');
   assert.ok(used.every((p) => p >= 20000 && p <= 60999));
   assert.ok(logs.some((l) => /уже заняты порты: .*2019/.test(l)));
-  assert.deepEqual(require('../lib/deploy').parseBusy(['QUASAR_USED=443', 'QUASAR_USED=443', 'QUASAR_USED=0', 'x QUASAR_USED=5']), [443]);
+  assert.deepEqual(require('../lib/deploy').parseBusy(['QUASAR_USED=443/tcp', 'QUASAR_USED=443/tcp', 'QUASAR_USED=53/udp', 'QUASAR_USED=8080', 'QUASAR_USED=0/tcp', 'x QUASAR_USED=5']), ['443/tcp', '53/udp', '8080']);
+  // TCP и UDP с одним номером — разные порты; занятый по TCP номер годится для UDP-протокола
+  const fp = S.freeRandomPorts({ vless: 443, hysteria2: 443, trojan: 8443 }, ['8443/tcp', '443/udp'], [22]);
+  assert.equal(fp.vless, 443); assert.notEqual(fp.hysteria2, 443); assert.notEqual(fp.trojan, 8443);
+  const fp2 = S.freeRandomPorts({ vless: 443, hysteria2: 443 }, ['443/tcp']); assert.notEqual(fp2.vless, 443); assert.equal(fp2.hysteria2, 443);
   // без случайных портов сервер заранее не опрашивается (как раньше)
   const t2 = fakeTransport(['QUASAR_CERT_SHA256=' + 'AA'.repeat(32), 'QUASAR_DONE=1']);
   await M.deployServer({ host: '203.0.113.8' }, { transport: t2 });
