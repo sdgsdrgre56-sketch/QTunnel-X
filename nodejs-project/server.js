@@ -22,6 +22,7 @@ const TUNE = require('./lib/tune');
 const { Secret } = require('./lib/secret');
 const SHARE = require('./lib/share');
 const COREREG = require('./lib/cores');
+const DIAG = require('./lib/diag');
 const { installCore } = require('./lib/coreinstall');
 
 const UI_DIR = path.join(__dirname, 'ui');
@@ -110,7 +111,8 @@ function createApp({ dataDir, appDir = __dirname, token, core, pollMs = 1000, sy
   const deps = {};
   const pings = new Map();                      // id -> { ms, at }
   let job = { running: false, servers: [], link: '' };
-  let pingProg = { running: false, total: 0, done: 0 };   // шкала «пинг идёт: n из N»
+  let pingProg = { running: false, total: 0, done: 0 };
+  let diagJob = { running: false, lines: [], text: '', at: 0 };   // «Диагностика»   // шкала «пинг идёт: n из N»
   let ipCache = { at: 0, v: null };
   let lastTotals = { down: 0, up: 0 };
   let session = { down: 0, up: 0 };
@@ -248,6 +250,24 @@ function createApp({ dataDir, appDir = __dirname, token, core, pollMs = 1000, sy
       }).sort((a, b) => (b.game - a.game) || (b.bytes - a.bytes)).slice(0, 8);
       return { running: true, apps };
     },
+    // «Диагностика»: где обрывается путь до интернета и до своего сервера (отчёт копируется и пересылается)
+    'POST /api/diag': async ({ host, hideIp = true, deep = true } = {}) => {
+      if (diagJob.running) throw new Error('Диагностика уже идёт');
+      let server = null;
+      if (host) {
+        const items = store.data.servers.filter((x) => x.host === host && !x.via6Of);
+        if (!items.length) throw new Error('Сервер не найден');
+        server = { host, name: items[0].group || host, items: items.map((x) => ({ ...x, label: String(x.name || x.proto).split(' · ').pop() })) };
+      }
+      diagJob = { running: true, lines: [], text: '', at: Date.now() };
+      const job = diagJob;
+      (deps.runDiag || DIAG.runDiag)({ server, hideIp: hideIp !== false, deep: deep !== false, vpnOn: kore.state.running }, { urlTest: (x) => urlTest(x, { deep: true }), onLine: (l) => job.lines.push(l) })
+        .then((r) => { job.text = r.text; })
+        .catch((e) => { job.lines.push('Диагностика оборвалась: ' + e.message); job.text = job.lines.join('\n'); })
+        .finally(() => { job.running = false; });
+      return { running: true, lines: [], text: '' };
+    },
+    'GET /api/diag': async () => ({ running: diagJob.running, lines: diagJob.lines, text: diagJob.text, at: diagJob.at }),
     'POST /api/ping': async ({ ids, mode, site, game }) => {
       let target = null, gtarget = null;
       if (mode === 'game') {   // «Пинг до игры»: адрес, к которому игра подключена сейчас, сквозь каждый протокол
@@ -551,7 +571,7 @@ function createApp({ dataDir, appDir = __dirname, token, core, pollMs = 1000, sy
         if (realitySni && !REAL.HOST_RE.test(realitySni)) throw new Error(label + 'неверный сайт для маскировки');
         const ip6in = String(x.ip6 || '').trim().replace(/^\[|\]$/g, '');
         if (ip6in && !IP6.isPublic6(ip6in)) throw new Error(label + 'IPv6 неверный (пример: 2a01:4f9:c012::1)');
-        return { params: { ip6: ip6in || undefined, host, port, username, password: x.password || undefined, privateKey: x.privateKey || undefined, name, domain: x.domain || undefined, email: x.email || undefined, ports, realitySni: realitySni || undefined, remember: !!x.remember, useWarp: !!x.useWarp },
+        return { params: { avoidBusy: (x.portMode || 'default') === 'random', ip6: ip6in || undefined, host, port, username, password: x.password || undefined, privateKey: x.privateKey || undefined, name, domain: x.domain || undefined, email: x.email || undefined, ports, realitySni: realitySni || undefined, remember: !!x.remember, useWarp: !!x.useWarp },
           rec: { host, name: name || host, status: 'wait', logs: [], error: '', added: 0, link: '' } };
       });
       const hostsAfter = new Set([...store.hosts(), ...tasks.map((t) => t.params.host)]);

@@ -29,6 +29,17 @@ function portsFor(mode, base, rand = (n) => crypto.randomBytes(n)) {
   throw new Error('Неизвестный режим портов');
 }
 
+// Случайные высокие порты, которые не заняты на сервере (busy — порты чужих программ) и не совпадают с портом SSH
+function freeRandomPorts(ports, busy = [], keep = [], rand = (n) => crypto.randomBytes(n)) {
+  const taken = new Set([...busy, ...keep].map(Number)), out = {};
+  for (const k of PORT_ORDER) {
+    let p = ports[k];
+    while (!p || taken.has(p)) p = 20000 + (rand(2).readUInt16BE(0) % 41000);
+    taken.add(p); out[k] = p;
+  }
+  return { ...ports, ...out };
+}
+
 function genReality() {
   const { privateKey, publicKey } = crypto.generateKeyPairSync('x25519');
   const priv = privateKey.export({ type: 'pkcs8', format: 'der' }).subarray(-32);
@@ -285,4 +296,4 @@ function buildItems(plan, pin, photonPin, extras = {}) {
   return out;
 }
 
-module.exports = { PORT_ORDER, portsFor, DEFAULT_PORTS, COMMON_PORTS, buildServerPlan, buildItems, genReality };
+module.exports = { freeRandomPorts, PORT_ORDER, portsFor, DEFAULT_PORTS, COMMON_PORTS, buildServerPlan, buildItems, genReality };

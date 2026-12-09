@@ -1,7 +1,19 @@
 'use strict';
 // Установка «в один ход»: IP, пользователь, порт SSH, пароль (или ключ) -> сервер со всеми протоколами -> одна ссылка.
 // Пароль живёт только в памяти на время подключения и никуда не записывается и не логируется.
-const { buildServerPlan, buildItems } = require('./serverconf');
+const { buildServerPlan, buildItems, freeRandomPorts } = require('./serverconf');
+
+// Какие порты слушают чужие программы (не службы quasar-*): их Квазар не трогает и не занимает
+const BUSY_PROBE = String.raw`
+for T in t u; do ss -Hln"$T"p 2>/dev/null | while read -r L; do
+  P=$(echo "$L" | awk '{print $4}' | sed -E 's/.*[:.]([0-9]+)$/\1/')
+  PID=$(echo "$L" | grep -oE 'pid=[0-9]+' | head -1 | cut -d= -f2)
+  if [ -n "$PID" ] && grep -q 'quasar-' /proc/$PID/cgroup 2>/dev/null; then continue; fi
+  case "$P" in ''|*[!0-9]*) ;; *) echo "QUASAR_USED=$P" ;; esac
+done; done
+echo QUASAR_PROBE_DONE=1
+`;
+function parseBusy(lines) { return [...new Set(lines.map((l) => /^QUASAR_USED=(\d{1,5})$/.exec(l)).filter(Boolean).map((m) => Number(m[1])).filter((p) => p > 0 && p < 65536))]; }
 const { installScript } = require('./script');
 const { packBundle, toSubscription } = require('./links');
 
@@ -57,11 +69,22 @@ function friendly(e) {
  * deps (для тестов): { transport, onLog, onHostKey }
  * Возвращает { link (quasar://), subscription (base64), items, certSha256, plan }
  */
-async function deployServer(params, deps = {}) {
+async function deployServer(params0, deps = {}) {
+  let params = params0;
   const onLog = deps.onLog || (() => {});
+  const transport = deps.transport || sshTransport({ ...params, onHostKey: deps.onHostKey });
+  // Случайные порты: сначала узнаём, что на сервере уже занято (сайты, панели, другие VPN), и выбираем порты мимо них
+  if (params.avoidBusy && params.ports) {
+    try {
+      const lines = []; await transport.run(BUSY_PROBE, (l) => lines.push(l));
+      const busy = parseBusy(lines);
+      const before = JSON.stringify(params.ports);
+      params = { ...params, ports: freeRandomPorts(params.ports, busy, [params.port || 22, 80]) };
+      onLog(`На сервере уже заняты порты: ${busy.length ? busy.sort((a, b) => a - b).join(', ') : 'нет'}. Их не трогаю` + (JSON.stringify(params.ports) !== before ? ' — свои порты выбрал мимо них' : ''));
+    } catch (e) { if (!deps.transport) { try { transport.close(); } catch { /* уже закрыто */ } } throw new Error(friendly(e)); }
+  }
   const plan = buildServerPlan({ host: params.host, name: params.name, domain: params.domain, email: params.email, ports: params.ports, hy2Obfs: params.hy2Obfs, realitySni: params.realitySni, realityCandidates: params.realityCandidates, realityForce: params.realityForce, realityTimings: params.realityTimings, shadowtlsSni: params.shadowtlsSni, shadowquicSni: params.shadowquicSni, certSni: params.certSni });
   const script = installScript(plan);
-  const transport = deps.transport || sshTransport({ ...params, onHostKey: deps.onHostKey });
   let xrayOk = false, naiveOk = false, sudokuOk = false, sqOk = false, mieruOk = false, restlsOk = false, snellOk = false, tlsmirrorOk = false, jcPin = '', brookCa = '', naiveDomain = '', realitySni = '', pin = '', phPin = '', anPin = '', error = '', done = false;
   const onLine = (line) => {
     const m = /^QUASAR_(LOG|ERROR|CERT_SHA256|PHOTON_CERT_SHA256|ANTOHIN_CERT_SHA256|JUICITY_CERT_SHA256|BROOK_CA|MIERU|JUICITY|BROOK|RESTLS|SNELL|TLSMIRROR|XRAY|NAIVE|SUDOKU|SHADOWQUIC|NAIVE_DOMAIN|REALITY_SNI|DONE)=(.*)$/.exec(line);
@@ -107,4 +130,4 @@ function brookCaPem(b64) {
   return /^-----BEGIN CERTIFICATE-----\n[A-Za-z0-9+/=\n]+\n-----END CERTIFICATE-----$/.test(pem) ? pem + '\n' : undefined;
 }
 
-module.exports = { deployServer, sshTransport, friendly };
+module.exports = { deployServer, sshTransport, friendly, parseBusy, BUSY_PROBE };

@@ -10,7 +10,7 @@
   if (url.searchParams.has('t')) history.replaceState(null, '', location.pathname);
 
   const PREF = ['vless', 'hysteria2', 'tuic', 'anytls', 'trojan', 'shadowtls', 'shadowsocks', 'http', 'socks', 'naive', 'warp', 'shadowquic', 'sudoku', 'dnstt', 'photon', 'antohin', 'nova2', 'nova', 'mieru', 'brook', 'juicity', 'restls', 'snell', 'tlsmirror'];
-  const newRow = () => ({ name: '', host: '', port: '22', username: 'root', password: '', domain: '', ip6: '', portMode: 'default', basePort: '', realitySni: '', remember: true, warp: false, sent: false });
+  const newRow = () => ({ name: '', host: '', port: '22', username: 'root', password: '', domain: '', ip6: '', portMode: 'random', basePort: '', realitySni: '', remember: true, warp: false, sent: false });
   const S = { portIn: {}, ip6In: {}, gw6In: {}, portRes: {}, depOpen: {}, logPos: { conn: { top: 0, bottom: false } }, sort: { key: '', dir: 1 }, games: null, pingMode: (() => { try { return localStorage.getItem('pm') === 'url' ? 'url' : 'tcp'; } catch { return 'tcp'; } })(), sel: '', manual: null, view: 'list', st: null, tab: 'servers', ip: null, traffic: [], siteRes: null, busy: {}, rows: [newRow()], mineOpen: {}, multi: new Set(), anchor: '', cols: (() => { try { return JSON.parse(localStorage.getItem('cols') || '{}'); } catch { return {}; } })(), un: null, pingUntil: 0, conn: [], connClear: 0, connPause: false, connFilter: '', connOnly: 'all', importText: '', siteInput: '', open: {}, confirm: '', exportLink: '', exportNote: '', filter: 'all', coreForm: null, mask: {}, maintHide: '', rule: { kind: 'suffix', value: '', action: 'direct' } };
   const plural = (n, f) => n + ' ' + f[n % 10 === 1 && n % 100 !== 11 ? 0 : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 1 : 2];
 
@@ -97,7 +97,7 @@
   }
 
   function renderNav() {
-    const tabs = [['servers', 'Серверы'], ['mine', 'Мои серверы'], ['tools', 'Инструменты'], ['traffic', 'Трафик'], ['cores', 'Ядра'], ['routes', 'Маршруты'], ['share', 'Раздача'], ['log', 'Журнал'], ['prefs', 'Настройки']];
+    const tabs = [['servers', 'Серверы'], ['mine', 'Мои серверы'], ['added', 'Добавленные'], ['tools', 'Инструменты'], ['diag', 'Диагностика'], ['traffic', 'Трафик'], ['cores', 'Ядра'], ['routes', 'Маршруты'], ['share', 'Раздача'], ['log', 'Журнал'], ['prefs', 'Настройки']];
     document.getElementById('nav').replaceChildren(...tabs.map(([k, t]) => el('button', { type: 'button', class: S.tab === k ? 'active' : '', onclick: () => { S.tab = k; if (k === 'traffic') loadTraffic(); render(); } }, t)));
   }
 
@@ -480,6 +480,56 @@
       st.servers.length ? (view === 'list' ? [flatList(st), selectedBar(st), connLogCard(st)] : [el('div', { class: 'table' }, head, ...rows), connLogCard(st)]) : el('div', { class: 'card muted', text: 'Серверов пока нет. Нажми «+ Из буфера» (ссылки vless://, trojan://, hysteria2://, ss:// или подписка), «+ Вручную» или установи свои серверы на вкладке «Мои серверы».' }),
       exportBox].flat();
   }
+  // «Добавленные»: серверы, которые ты добавил сам (ссылкой, подпиской, вручную). Квазар на них не заходит — только подключается.
+  function addedTab() {
+    const st = S.st, list = st.servers.filter((x) => !st.own.includes(x.host) && !x.via6Of);
+    const hosts = new Set(list.map((x) => x.host));
+    return [
+      el('div', { class: 'card' },
+        el('div', { class: 'row' }, el('h2', { text: 'Добавленные серверы' }), el('span', { class: 'note', text: list.length ? `${plural(list.length, ['протокол', 'протокола', 'протоколов'])}, ${plural(hosts.size, ['сервер', 'сервера', 'серверов'])}` : '' })),
+        el('div', { class: 'note', text: 'Твои серверы, которые ставил не Квазар: ссылки vless:// trojan:// hysteria2:// tuic:// ss:// socks5:// http:// quasar://, подписка или ручной ввод. Квазар к ним только подключается и на них не заходит.' }),
+        el('div', { class: 'row toolbar' },
+          btn('+ Из буфера', pasteImport, 'primary', { title: 'Вставить ссылку или подписку из буфера обмена' }),
+          btn('+ Вручную', () => { S.manual = S.manual ? null : { proto: 'vless', f: {} }; render(); }),
+          list.length ? btn('Пинг этих', () => act('pingadded', async () => { S.st = await api('POST', '/api/ping', { ids: list.map((x) => x.id), mode: S.pingMode }); S.sort = { key: 'ping', dir: 1 }; })) : null,
+          list.length ? btn('Проверка скачиванием', () => act('deepadded', async () => { S.st = await api('POST', '/api/ping', { ids: list.map((x) => x.id), mode: 'deep' }); S.sort = { key: 'ping', dir: 1 }; }), '', { title: 'Через каждый протокол скачивается файл: видно, кто реально пропускает трафик' }) : null)),
+      manualCard(),
+      list.length ? flatList({ ...st, servers: list }) : el('div', { class: 'card muted', text: 'Пока пусто: нажми «+ Из буфера» и вставь ссылку, или «+ Вручную».' }),
+    ];
+  }
+
+  // «Диагностика»: где обрывается путь до интернета и до сервера. Отчёт копируется и пересылается.
+  async function loadDiag() {
+    if (S.tab !== 'diag' || !S.diag || !S.diag.running) return;
+    try { S.diag = await api('GET', '/api/diag'); render(); } catch { /* Квазар занят */ }
+  }
+  setInterval(loadDiag, 1000);
+  function diagTab() {
+    const st = S.st, groups = groupsOf(st).filter((g) => !g.list.every((x) => x.via6Of));
+    if (S.diagHost === undefined) S.diagHost = (st.core.running && (st.servers.find((x) => x.id === st.core.itemId) || {}).host) || (groups[0] ? groups[0].host : '');
+    if (S.diagHide === undefined) S.diagHide = true;
+    const d = S.diag || { running: false, lines: [], text: '' };
+    const start = () => act('diag', async () => { S.diag = await api('POST', '/api/diag', { host: S.diagHost || undefined, hideIp: S.diagHide, deep: S.diagDeep !== false }); });
+    return [
+      el('div', { class: 'card' },
+        el('h2', { text: 'Диагностика сети' }),
+        el('div', { class: 'note', text: 'Проверяет напрямую: открываются ли российские и зарубежные сайты, не «замерзают» ли соединения после 15–20 КБ, доходят ли пакеты до портов сервера, режут ли по имени сайта (SNI), и какие протоколы сервера реально пропускают трафик. Займёт 1–2 минуты. Потом нажми «Скопировать отчёт» и пришли его.' }),
+        el('div', { class: 'row' },
+          el('label', { for: 'dg-host', text: 'Сервер:' }),
+          el('select', { id: 'dg-host', onchange: (e) => { S.diagHost = e.target.value; render(); } },
+            el('option', { value: '', selected: !S.diagHost ? true : null, text: 'без сервера (только интернет)' }),
+            groups.map((g) => el('option', { value: g.host, selected: S.diagHost === g.host ? true : null, text: `${g.name} (${g.list.length})` })))),
+        el('div', { class: 'row' },
+          el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: S.diagHide ? true : null, onchange: (e) => { S.diagHide = e.target.checked; } }), ' скрыть IP сервера в отчёте'),
+          el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: S.diagDeep !== false ? true : null, onchange: (e) => { S.diagDeep = e.target.checked; } }), ' проверить каждый протокол скачиванием')),
+        el('div', { class: 'row' },
+          d.running ? el('span', { class: 'mid', text: 'Проверяю… ' + d.lines.filter((l) => /^\s{2}/.test(l)).length + ' проверок' }) : btn('Запустить диагностику', start, 'primary'),
+          d.text ? btn('Скопировать отчёт', async () => { try { await navigator.clipboard.writeText(d.text); toast('Отчёт скопирован — пришли его'); } catch { toast('Не получилось скопировать: выдели текст отчёта вручную', true); } }) : null),
+        st.core.running ? el('div', { class: 'note mid', text: 'VPN сейчас включён. Проверки идут мимо него, но для точного результата лучше нажать «Стоп».' }) : null),
+      d.lines.length ? el('div', { class: 'card' }, el('pre', { class: 'diag-out', 'data-log': 'diag', text: d.lines.join('\n') })) : null,
+    ];
+  }
+
   function toolsTab() {
     if (!S.toolsParts) serversTab();   // карточки собираются там же
     const st = S.st, warp = st.servers.filter((x) => x.proto === 'warp'), core = st.cores.find((c) => c.id === 'usque');
@@ -713,7 +763,7 @@
         field(r, i, 'username', 'Пользователь', 'text', 'root'), field(r, i, 'password', 'Пароль', 'password'), field(r, i, 'domain', 'Домен (необязательно)', 'text', 'vpn.example.com'),
         el('div', {}, el('label', { for: `r${i}-pm`, text: 'Порты протоколов' }),
           el('select', { id: `r${i}-pm`, onchange: (e) => { r.portMode = e.target.value; render(); } },
-            [['default', 'Стандартные (443, 8443, 8444…)'], ['common', 'Ходовые (443, 8443, 2053… — если часть портов закрыта)'], ['base', 'Подряд с моего порта'], ['random', 'Случайные высокие']].map(([k, t]) => el('option', { value: k, selected: r.portMode === k ? true : null, text: t })))),
+            [['random', 'Случайные высокие (20000–60999, мимо занятых)'], ['default', 'Стандартные (443, 8443, 8444…)'], ['common', 'Ходовые (443, 8443, 2053… — если часть портов закрыта)'], ['base', 'Подряд с моего порта']].map(([k, t]) => el('option', { value: k, selected: r.portMode === k ? true : null, text: t })))),
         r.portMode === 'base' ? field(r, i, 'basePort', 'Начальный порт (займёт 20 подряд)', 'number', '54121') : null,
         field(r, i, 'realitySni', 'Сайт маскировки VLESS', 'text', 'авто: проверю и выберу сам')),
       el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: r.warp ? true : null, onchange: (e) => { r.warp = e.target.checked; render.lock = false; render(); } }),
@@ -722,7 +772,7 @@
         ' Запомнить доступ для «Тревоги» и смены маскировки (пароль хранится зашифрованным средствами Windows, расшифровать может только твоя учётная запись)'),
       r.portMode === 'base' && Number(r.basePort) >= 1024 ? el('div', { class: 'note', text: `Порты: ${Number(r.basePort)}–${Number(r.basePort) + 16}. Порт 80 всё равно нужен Let's Encrypt для NaiveProxy.` }) : null,
       r.portMode === 'common' ? el('div', { class: 'note', text: 'TCP: VLESS 443, AnyTLS 2053, Trojan 2083, HTTPS-прокси 8080, Shadowsocks 8880. UDP: Hysteria2 8443, TUIC 443. Такие порты хостеры и провайдеры закрывают реже всего.' }) : null,
-      r.portMode === 'random' ? el('div', { class: 'note', text: 'Каждому протоколу свой случайный порт от 20000 до 60999; какие именно, будет видно в списке серверов.' }) : null));
+      r.portMode === 'random' ? el('div', { class: 'note', text: 'Каждому протоколу свой случайный порт от 20000 до 60999. Перед установкой Квазар смотрит, какие порты на сервере уже заняты (сайты, панели, другие VPN), и обходит их — то, что уже стоит, не трогается.' }) : null));
     const canAdd = rows.length < Math.min(10, free);
     const status = d.servers.length ? el('div', { class: 'card' }, el('h2', { text: d.running ? 'Идёт установка' : 'Результат установки' }),
       d.servers.map((x) => el('details', { class: 'dep', open: (S.depOpen[x.host] !== undefined ? S.depOpen[x.host] : x.status === 'error' || x.status === 'run') ? true : null, ontoggle: (e) => { S.depOpen[x.host] = e.target.open; } },
@@ -810,7 +860,7 @@
     document.documentElement.dataset.skin = S.st.settings.skin;
     renderStatus(); renderNav(); renderRight();
     const main = document.getElementById('main');
-    const tab = { servers: serversTab, traffic: trafficTab, cores: coresTab, routes: routesTab, share: shareTab, mine: mineTab, tools: toolsTab, log: logTab, prefs: prefsTab }[S.tab];
+    const tab = { servers: serversTab, traffic: trafficTab, cores: coresTab, routes: routesTab, share: shareTab, mine: mineTab, added: addedTab, diag: diagTab, tools: toolsTab, log: logTab, prefs: prefsTab }[S.tab];
     const su = S.st.setup || {}, run = [su.singbox, su.ssh2].filter((x) => x && x.status !== 'ok');
     const banner = run.length ? el('div', { class: 'card ' + (run.some((x) => x.status === 'error') ? 'alert' : '') }, el('b', { text: 'Первый запуск' }),
       ...run.map((x) => el('div', { class: 'note ' + (x.status === 'error' ? 'bad' : 'mid'), text: (x.status === 'error' ? 'Ошибка: ' : '') + x.msg }))) : null;

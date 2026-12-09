@@ -271,3 +271,4 @@ body { background: var(--bgImg, var(--bg)); background-attachment: fixed; }
   .main { padding: 8px 6px; }
   input, select, textarea { font-size: 16px; }   /* меньше 16px — Android приближает поле при вводе */
 }
+.diag-out { white-space: pre-wrap; word-break: break-word; font: 12px/1.45 ui-monospace, Consolas, monospace; max-height: 70vh; overflow: auto; margin: 0; user-select: text; }

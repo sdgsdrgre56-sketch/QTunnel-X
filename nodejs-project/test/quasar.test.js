@@ -139,3 +139,28 @@ test('установка: ошибка сервера и обрыв превра
   await assert.rejects(M.deployServer({ host: 'h' }, { transport: fakeTransport(['QUASAR_LOG=ок'], 1) }), /прервалась/);
   await assert.rejects(M.deployServer({ host: 'h' }, { transport: fakeTransport(['QUASAR_DONE=1']) }), /отпечаток/);
 });
+
+test('установка со случайными портами: порты чужих программ на сервере не занимаются, SSH и 80 тоже', async () => {
+  const S = require('../lib/serverconf');
+  const ports = S.portsFor('random');
+  const firstTwo = Object.values(ports).slice(0, 2);
+  const busy = [...firstTwo, 2019, 51820];
+  const scripts = [];
+  const t = { closed: false, async run(script, onLine) {
+    scripts.push(script);
+    if (scripts.length === 1) { busy.forEach((p) => onLine('QUASAR_USED=' + p)); onLine('QUASAR_USED=99999'); onLine('мусор'); onLine('QUASAR_PROBE_DONE=1'); return 0; }
+    ['QUASAR_CERT_SHA256=' + 'AA'.repeat(32), 'QUASAR_DONE=1'].forEach(onLine); return 0;
+  }, close() { this.closed = true; } };
+  const logs = [];
+  const r = await M.deployServer({ host: '203.0.113.7', port: 22, ports, avoidBusy: true }, { transport: t, onLog: (l) => logs.push(l) });
+  assert.equal(scripts.length, 2);
+  const used = Object.values(r.plan.ports);
+  for (const p of [...busy, 22, 80]) assert.ok(!used.includes(p), 'занятый порт ' + p);
+  assert.equal(new Set(used).size, used.length, 'порты не повторяются');
+  assert.ok(used.every((p) => p >= 20000 && p <= 60999));
+  assert.ok(logs.some((l) => /уже заняты порты: .*2019/.test(l)));
+  assert.deepEqual(require('../lib/deploy').parseBusy(['QUASAR_USED=443', 'QUASAR_USED=443', 'QUASAR_USED=0', 'x QUASAR_USED=5']), [443]);
+  // без случайных портов сервер заранее не опрашивается (как раньше)
+  const t2 = fakeTransport(['QUASAR_CERT_SHA256=' + 'AA'.repeat(32), 'QUASAR_DONE=1']);
+  await M.deployServer({ host: '203.0.113.8' }, { transport: t2 });
+});
