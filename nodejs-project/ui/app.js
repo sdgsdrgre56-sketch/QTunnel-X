@@ -253,6 +253,7 @@
   // Ширина столбцов: потяни за край заголовка; двойной щелчок по краю вернёт как было. Запоминается.
   function resizable(table, key) {
     const head = table.querySelector('.t-head'); if (!head) return table;
+    if (window.matchMedia && window.matchMedia('(max-width: 700px)').matches) return table;   // телефон: столбцы раскладывает CSS, тянуть пальцем нечего
     const cells = [...head.children], rows = [...table.querySelectorAll('.t-row')], GAP = 6, MINW = 50, LASTMIN = 140;
     const avail = () => (table.clientWidth || (document.getElementById('main').clientWidth - 26)) - 16;
     // Ширины всех столбцов, кроме последнего, плюс последний (кнопки «Пинг/Пуск») не меньше LASTMIN: вместе всегда в ширину окна
