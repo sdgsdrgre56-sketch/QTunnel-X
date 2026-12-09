@@ -922,22 +922,31 @@ function createApp({ dataDir, appDir = __dirname, token, core, pollMs = 1000, sy
   const fbOn = () => !!autoFallback && store.data.settings.autoFallback !== false;
   const FB_ORDER = ['vless', 'trojan', 'anytls', 'hysteria2', 'shadowsocks', 'shadowtls', 'tuic', 'http', 'naive', 'sudoku', 'shadowquic', 'photon', 'antohin', 'nova2', 'nova', 'mieru', 'brook', 'juicity', 'restls', 'snell', 'tlsmirror', 'socks', 'warp'];
   const UDP_PROTOS = new Set(['hysteria2', 'tuic', 'shadowquic', 'juicity', 'warp']);
+  const SLOW_PROTOS = new Set(['dnstt']);   // DNS-туннель медленный: одна ходка через резолвер — секунды, нужен прогрев и большой таймаут
   async function verifyConn(id) {
     const mine = connCheck = { id, status: 'run', ms: null, error: '', hint: '', logs: [], notes: fbNotes.slice() };
     if (!fbTried.includes(id)) fbTried.push(id);
     const item = store.server(id);
+    const slow = !!(item && SLOW_PROTOS.has(item.proto));
     try {
       let last = null;
-      // в режиме TUN ядро поднимается дольше (Windows создаёт адаптер), поэтому попыток больше
-      const tries = store.data.settings.tun ? 5 : 2;
+      // в режиме TUN ядро поднимается дольше (Windows создаёт адаптер), поэтому попыток больше; у DNS-туннеля своя — терпеливая — проверка
+      const tries = slow ? 3 : store.data.settings.tun ? 5 : 2;
       for (let i = 0; i < tries && connCheck === mine && kore.state.running && kore.state.itemId === id; i++) {
-        await new Promise((r) => setTimeout(r, i ? 1500 : 700));
+        await new Promise((r) => setTimeout(r, slow ? (i ? 4000 : 3000) : i ? 1500 : 700));
         // ядро перезапускается из-за занятого TUN-адаптера: это не поломка протокола, ждём (до 20 с)
         for (let w = 0; w < 40 && kore.respawning && connCheck === mine; w++) await new Promise((r) => setTimeout(r, 500));
         if (connCheck !== mine || !kore.state.running) break;
-        try { mine.ms = await measureVia(kore.state.mixedPort, { tries: 1, timeout: 6000 }); mine.status = 'ok'; return; } catch (e) { last = e; }
+        try { mine.ms = await measureVia(kore.state.mixedPort, slow ? { tries: 1, timeout: 25000, site: { host: 'example.com', port: 80 } } : { tries: 1, timeout: 6000 }); mine.status = 'ok'; return; } catch (e) { last = e; }
       }
       if (connCheck !== mine) return;
+      // DNS-туннель: самопроверка часто не укладывается в таймаут, хотя туннель живой. Не пугаем красной тревогой и не переключаем протокол.
+      if (slow) {
+        mine.status = 'slow'; mine.error = last ? last.message : '';
+        mine.logs = kore.logs.slice(-6);
+        mine.hint = 'DNS-туннель подключён, но он медленный: автопроверка могла не уложиться в таймаут. Это не значит, что он не работает. Проверь, открыв лёгкую страницу (например example.com или Telegram) и подождав 20–40 секунд. Если идёт — туннель работает; если нет — проверь на сервере выход: systemctl status quasar-dnstt-socks и curl -x socks5h://127.0.0.1:1085 https://ifconfig.me';
+        return;
+      }
       mine.status = 'fail'; mine.error = last ? last.message : 'ядро остановилось';
       mine.logs = kore.logs.slice(-6);
       mine.hint = item && UDP_PROTOS.has(item.proto)

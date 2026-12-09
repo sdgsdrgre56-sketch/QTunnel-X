@@ -35,6 +35,13 @@ class MainActivity : Activity() {
                 v.evaluateJavascript(HIDE_JS, null)
                 v.evaluateJavascript(CLIP_JS, null)
             }
+            // Если Node в этот момент перезапускается (порт отказал) — не показываем системную страницу,
+            // а ждём, пока Квазар снова поднимется, и перезагружаем окно.
+            override fun onReceivedError(v: WebView, req: android.webkit.WebResourceRequest?, err: android.webkit.WebResourceError?) {
+                if (req != null && req.isForMainFrame && req.url?.toString()?.contains(":" + NodeHost.PORT) == true) {
+                    showStatus("Квазар перезапускается…"); recover()
+                }
+            }
         }
         web.webChromeClient = WebChromeClient()
         web.addJavascriptInterface(Clip(), "QuasarClip")   // «+ Из буфера» и «Скопировать»: буфер Android вместо браузерного
@@ -51,22 +58,44 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(rc: Int, res: Int, d: Intent?) { /* разрешение сохраняется системой */ }
 
+    @Volatile private var recovering = false
+
+    /** Ждём, пока Квазар реально начнёт отвечать на порту, и грузим окно. Повторно безопасно (при отказе). */
     private fun waitForQuasar() {
+        if (recovering) return
+        recovering = true
         thread(name = "wait-quasar") {
-            val f = NodeHost.instanceFile(this)
-            for (n in 0 until 240) {
-                try {
-                    if (f.exists()) {
-                        val url = JSONObject(f.readText()).getString("url")
-                        runOnUiThread { loaded = true; web.loadUrl(url) }
-                        return@thread
-                    }
-                } catch (_: Throwable) {}
-                Thread.sleep(250)
-            }
-            val err = try { java.io.File(NodeHost.dataDir(this), "node-exit.txt").readText() } catch (_: Throwable) { "Квазар не ответил за минуту" }
-            runOnUiThread { web.loadData("<html><body style='background:#111;color:#f88;font:16px sans-serif;padding:24px'>$err</body></html>", "text/html", "utf-8") }
+            try {
+                val f = NodeHost.instanceFile(this)
+                for (n in 0 until 240) {
+                    try {
+                        // instance.json мог остаться от упавшего процесса — грузим, только если порт реально отвечает
+                        if (f.exists() && portAlive()) {
+                            val url = JSONObject(f.readText()).getString("url")
+                            runOnUiThread { loaded = true; web.loadUrl(url) }
+                            return@thread
+                        }
+                    } catch (_: Throwable) {}
+                    // если Node умер и не поднимается сам — просим сервис поднять заново
+                    if (n == 20 || n == 80) try { startForegroundService(Intent(this, CoreService::class.java)) } catch (_: Throwable) {}
+                    Thread.sleep(250)
+                }
+                val err = try { java.io.File(NodeHost.dataDir(this), "node-exit.txt").readText() } catch (_: Throwable) { "Квазар не ответил за минуту" }
+                runOnUiThread { showStatus(err, "#f88") }
+            } finally { recovering = false }
         }
+    }
+
+    /** Порт интерфейса действительно принимает соединения? */
+    private fun portAlive(): Boolean = try {
+        java.net.Socket().use { it.connect(java.net.InetSocketAddress("127.0.0.1", NodeHost.PORT), 400); true }
+    } catch (_: Throwable) { false }
+
+    /** После отказа загрузки: подождать и перезагрузить окно (не системная страница ошибки). */
+    private fun recover() { waitForQuasar() }
+
+    private fun showStatus(text: String, color: String = "#ddd") {
+        runOnUiThread { web.loadData("<html><body style='background:#111;color:$color;font:16px sans-serif;padding:24px'>$text</body></html>", "text/html", "utf-8") }
     }
 
     override fun onKeyDown(code: Int, e: KeyEvent?): Boolean {

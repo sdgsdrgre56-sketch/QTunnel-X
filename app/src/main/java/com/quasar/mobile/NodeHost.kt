@@ -31,8 +31,21 @@ object NodeHost {
         NativeNode.setEnv("HOME", c.filesDir.absolutePath)
         NativeNode.setEnv("TMPDIR", c.cacheDir.absolutePath)
         Thread(null, {
-            val code = NativeNode.startNode(arrayOf("node", File(project, "main.js").absolutePath))
-            File(dataDir(c), "node-exit.txt").writeText("Node завершился с кодом $code")
+            val mainJs = File(project, "main.js").absolutePath
+            var tries = 0
+            // Node может завершиться сам (process.exit) или из-за сбоя нативного модуля — поднимаем заново,
+            // но не в тугой цикл: если падает сразу, ждём дольше и ограничиваем число попыток.
+            while (true) {
+                val t0 = System.currentTimeMillis()
+                val code = NativeNode.startNode(arrayOf("node", mainJs))
+                val lived = System.currentTimeMillis() - t0
+                File(dataDir(c), "node-exit.txt").writeText("Квазар перезапускается (код $code)")
+                if (lived > 60000) tries = 0           // проработал долго — счётчик сбрасываем
+                if (++tries > 6) { File(dataDir(c), "node-exit.txt").writeText("Квазар не удержался (код $code). Переоткрой приложение."); break }
+                instanceFile(c).delete()
+                try { Thread.sleep(if (lived < 3000) 2000L else 500L) } catch (_: Throwable) {}
+            }
+            started = false
         }, "node", 4L * 1024 * 1024).start()
     }
 
