@@ -68,12 +68,12 @@ async function pool(list, n, fn) { const out = new Array(list.length); let i = 0
  */
 async function findAccess(deps0 = {}) {
   const d = {
-    dns: D.dnsLookup, port: portReach, tls: tlsReach, udp: C.udpExchange, download: D.download,
+    dns: D.dnsLookup, port: portReach, tls: tlsReach, udp: C.udpExchange, download: D.download, tcp: D.tcpTry,
     // Рекурсия жива, если существующее имя находится, а выдуманное — «нет такого» (а не «DNS не отвечает»)
     dnsRecursion: async (label) => {
       const P = require('dns').promises;
-      try { await P.resolve4('ya.ru'); } catch { return { ok: false }; }
-      try { await P.resolve4(label); return { ok: true }; } catch (e) { return { ok: e.code === 'ENOTFOUND' }; }
+      try { await P.resolve4('ya.ru'); } catch (e) { return { ok: false, err: 'не находит даже ya.ru (' + (e.code || e.message) + ')' }; }
+      try { await P.resolve4(label); return { ok: false, err: 'выдуманное имя «нашлось» — DNS подменяет ответы' }; } catch (e) { return e.code === 'ENOTFOUND' ? { ok: true } : { ok: false, err: 'на выдуманное имя ' + (e.code || e.message) + ' (рекурсию наружу режут)' }; }
     },
     now: () => new Date(), ...deps0,
   };
@@ -142,15 +142,34 @@ async function findAccess(deps0 = {}) {
 
   // 6. DNS-рекурсия
   const rec = await d.dnsRecursion(crypto.randomBytes(6).toString('hex') + '.quasar-probe.net');
-  say(''); say(`6) DNS-рекурсия (запасной DNS-туннель): ${rec.ok ? '✓ работает' : '✗ нет'}`);
+  say(''); say(`6) DNS-рекурсия (запасной DNS-туннель): ${rec.ok ? '✓ работает' : '✗ нет' + (rec.err ? ' — ' + rec.err : '')}`);
+
+  // 7. Порт 53: настоящая дыра или провайдер перехватывает весь DNS и отвечает сам
+  say(''); say('7) Порт 53 наружу: дыра или перехват');
+  const q = (ip, name) => d.udp(ip, 53, C.buildDns(name), 3000).then((r) => ({ ...r, rcode: r.ok ? C.dnsRcode(r.reply) : null }));
+  const fakeA = await q('192.0.2.1', 'ya.ru'), fakeB = await q('198.51.100.7', 'ya.ru');
+  const hijack = (fakeA.ok && fakeA.rcode !== null) || (fakeB.ok && fakeB.rcode !== null);
+  say(`  DNS на адрес, где DNS нет (192.0.2.1, 198.51.100.7): ${hijack ? '✓ ответ пришёл — провайдер ПЕРЕХВАТЫВАЕТ весь DNS и отвечает сам' : '✗ тишина — перехвата нет'}`);
+  const res53 = [];
+  for (const [n, ip] of [['Google', '8.8.8.8'], ['Quad9', '9.9.9.9'], ['OpenDNS', '208.67.222.222'], ['AdGuard', '94.140.14.14'], ['Яндекс', '77.88.8.8']]) {
+    const r = await q(ip, 'www.google.com'); res53.push([n, r]);
+    say(`  UDP 53 → ${(n + ' ' + ip).padEnd(24)} ${r.ok ? '✓ ' + r.ms + ' мс' + (r.rcode ? ' (отказ, код ' + r.rcode + ')' : '') : '✗ ' + (r.err || 'тишина')}`);
+  }
+  const t53 = await d.tcp('1.1.1.1', 53, 3500), t853 = await d.tcp('1.1.1.1', 853, 3500);
+  say(`  TCP 53 → 1.1.1.1  ${t53.ok ? '✓' : '✗ ' + t53.err}   ·   TCP 853 (DNS поверх TLS) → 1.1.1.1  ${t853.ok ? '✓' : '✗ ' + t853.err}`);
+  const foreign53 = res53.filter(([n, r]) => n !== 'Яндекс' && r.ok).length;
+  const hole53 = !hijack && foreign53 >= 2;
 
   if (dnsBroken) say('\nВнимание: DNS не отвечает или подменён — часть проверок шла по запасным адресам (1.1.1.1, Яндекс)');
-  const found = { dnsBroken, tcp: tcpOk, sniForeign, sniRu: sniRuAddr, udp443: !!udp443, udpStun: !!udpStun, dns: !!rec.ok, froze, foreign: !!foreign.ok, ru: !!ru.ok };
+  const found = { hijack53: hijack, hole53, foreign53, tcp53: !!t53.ok, dnsBroken, tcp: tcpOk, sniForeign, sniRu: sniRuAddr, udp443: !!udp443, udpStun: !!udpStun, dns: !!rec.ok, froze, foreign: !!foreign.ok, ru: !!ru.ok };
   const variants = buildVariants(found);
   say(''); say('Итог:');
   if (!found.foreign && found.ru) say('  • Зарубежные адреса закрыты, российские открыты — БЕЛЫЕ СПИСКИ по IP. Напрямую к зарубежному серверу не выйти: нужен сервер с российским IP из разрешённых (мост).');
   if (!found.foreign && !found.ru) say('  • Интернета нет вообще — проверь Wi-Fi или мобильные данные.');
   if (froze) say('  • Долгие соединения за рубеж замерзают — нужны протоколы, которые дробят трафик на короткие соединения (XHTTP, Нова 2).');
+  if (hijack) say('  • Порт 53 провайдер перехватывает: ответ «от 1.1.1.1» на самом деле от его DNS. Через порт 53 наружу не выйти.');
+  else if (hole53) say(`  • ЗАЦЕПКА: UDP 53 доходит до ${foreign53} зарубежных DNS-серверов без перехвата. Возможно, порт 53 открыт к ЛЮБОМУ адресу — тогда туннель на UDP 53 до твоего сервера пройдёт. Проверь кнопкой «Проверить UDP до моего сервера» ниже.`);
+  else if (foreign53) say('  • UDP 53 проходит только до отдельных зарубежных DNS (их адреса в белом списке) — к своему серверу так не выйти.');
   if (found.dns && !found.foreign) say('  • DNS-рекурсия жива — теоретически остаётся DNS-туннель через свой домен (медленно, только текст и мессенджеры).');
   if (variants.length) { say(`  • Найдено вариантов: ${variants.length}. Нажми «Добавить сервер» — протоколы встанут ровно на эти порты и с этой маскировкой:`); variants.forEach((v, i) => say(`    ${i + 1}. ${v.title} — ${v.why}`)); }
   else say('  • Рабочих вариантов для прямого подключения не найдено.');

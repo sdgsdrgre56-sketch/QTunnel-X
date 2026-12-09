@@ -14,6 +14,7 @@ const NET = require('./lib/net');
 const { SysProxy } = require('./lib/sysproxy');
 const { portsFor, freeRandomPorts, PORT_ORDER } = require('./lib/serverconf');
 const ACCESS = require('./lib/access');
+const UDPP = require('./lib/udpprobe');
 const REAL = require('./lib/reality');
 const UNINST = require('./lib/uninstall');
 const NOVAI = require('./lib/novainstall');
@@ -115,6 +116,7 @@ function createApp({ dataDir, appDir = __dirname, token, core, pollMs = 1000, sy
   let job = { running: false, servers: [], link: '' };
   let pingProg = { running: false, total: 0, done: 0 };
   let diagJob = { running: false, lines: [], text: '', at: 0 };
+  let udpJob = { running: false, lines: [], text: '', ok: [], at: 0 };   // «Проверить UDP до моего сервера»
   let accessJob = { running: false, lines: [], text: '', variants: [], found: null, at: 0 };   // «Поиск доступа»   // «Диагностика»   // шкала «пинг идёт: n из N»
   let ipCache = { at: 0, v: null };
   let lastTotals = { down: 0, up: 0 };
@@ -291,6 +293,26 @@ function createApp({ dataDir, appDir = __dirname, token, core, pollMs = 1000, sy
       return { running: true, lines: [], text: '', variants: [] };
     },
     'GET /api/access/scan': async () => accessJob,
+    // «Проверить UDP до моего сервера»: временный отражатель на сервере (53, 123, 443, 500, 4500, 3478…) и пакеты отсюда
+    'POST /api/access/udp': async ({ host, port, username, password } = {}) => {
+      if (udpJob.running) throw new Error('Проверка уже идёт');
+      host = String(host || '').trim();
+      if (!HOST_OK.test(host)) throw new Error('Впиши IP сервера');
+      const acc = store.data.access[host];
+      if (!acc && !password) throw new Error('Нужен пароль SSH (доступ к этому серверу не сохранён)');
+      const pw = password || await secret.unprotect(acc.secret);
+      const sshPort = Number(port) || (acc && acc.port) || 22;
+      udpJob = { running: true, lines: [], text: '', ok: [], at: Date.now() };
+      const job = udpJob;
+      (async () => {
+        const t = deps.sshSession ? await deps.sshSession(host) : M.sshTransport({ host, port: sshPort, username: String(username || (acc && acc.username) || 'root'), password: pw, expectedFingerprint: acc && acc.fingerprint });
+        const r = await (deps.checkUdpToServer || UDPP.checkUdpToServer)(t, host, { onLine: (l) => job.lines.push(l), udp: deps.udpExchange });
+        job.ok = r.ok; job.text = r.text;
+      })().catch((e) => { job.lines.push('Проверка оборвалась: ' + (M.friendly ? M.friendly(e) : e.message)); job.text = job.lines.join('\n'); })
+        .finally(() => { job.running = false; });
+      return { running: true, lines: [] };
+    },
+    'GET /api/access/udp': async () => udpJob,
     'GET /api/diag': async () => ({ running: diagJob.running, lines: diagJob.lines, text: diagJob.text, at: diagJob.at }),
     'POST /api/ping': async ({ ids, mode, site, game }) => {
       let target = null, gtarget = null;

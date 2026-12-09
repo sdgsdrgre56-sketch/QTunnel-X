@@ -970,3 +970,18 @@ test('«Поиск доступа»: установка с найденными 
     assert.equal(st.variants[0].ports.vless, 443); assert.deepEqual(st.lines, ['строка']);
   } finally { await app.close(); }
 });
+
+test('«Проверить UDP до моего сервера»: нужен пароль или сохранённый доступ; проверка идёт фоном', async () => {
+  const { app, call } = await boot();
+  try {
+    let res = await call('POST', '/api/access/udp', { host: '203.0.113.30' });
+    assert.equal(res.status, 400); assert.match(res.json.error, /пароль SSH/);
+    let closed = false;
+    app.deps.sshSession = async () => ({ run: async () => 0, close() { closed = true; } });
+    app.deps.checkUdpToServer = async (t, host, { onLine }) => { onLine('UDP 53 ✓'); t.close(); return { ok: [53], text: 'UDP 53 ✓' }; };
+    res = await call('POST', '/api/access/udp', { host: '203.0.113.30', password: 'x' });
+    assert.equal(res.status, 200);
+    let st; for (let i = 0; i < 50; i++) { st = (await call('GET', '/api/access/udp')).json; if (!st.running) break; await new Promise((r) => setTimeout(r, 20)); }
+    assert.deepEqual(st.ok, [53]); assert.deepEqual(st.lines, ['UDP 53 ✓']); assert.ok(closed);
+  } finally { await app.close(); }
+});

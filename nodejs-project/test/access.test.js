@@ -65,3 +65,13 @@ test('поиск доступа: QUIC-проба — пакет с выдума�
   const p = A.quicProbe(); assert.equal(p.length, 1200); assert.ok(p[0] & 0x80); assert.equal(p.readUInt32BE(1), 0x1a2a3a4a);
   const vn = Buffer.alloc(20); vn[0] = 0x80; assert.ok(A.quicVn(vn)); assert.ok(!A.quicVn(Buffer.from([0x40, 0, 0, 0, 1, 0, 0])));
 });
+
+test('порт 53: перехват провайдером распознаётся; зацепка — UDP 53 к разным зарубежным DNS без перехвата', async () => {
+  const dnsReply = () => { const b = Buffer.alloc(12); b.writeUInt16BE(0x7151, 0); b[2] = 0x81; b[3] = 0x80; return b; };
+  const base = fake({ foreign: false });
+  const hij = await A.findAccess({ ...base, udp: async (ip, port) => (port === 53 ? { ok: true, ms: 5, reply: dnsReply() } : { ok: false, err: 'тишина' }), tcp: async () => ({ ok: false, err: 'тишина' }) });
+  assert.match(hij.text, /ПЕРЕХВАТЫВАЕТ весь DNS/); assert.ok(hij.found.hijack53);
+  const real = ['8.8.8.8', '9.9.9.9', '208.67.222.222', '77.88.8.8'];
+  const hole = await A.findAccess({ ...base, udp: async (ip, port) => (port === 53 && real.includes(ip) ? { ok: true, ms: 40, reply: dnsReply() } : { ok: false, err: 'тишина' }), tcp: async () => ({ ok: false, err: 'тишина' }) });
+  assert.ok(hole.found.hole53 && !hole.found.hijack53); assert.match(hole.text, /ЗАЦЕПКА: UDP 53 доходит до 3 зарубежных/);
+});

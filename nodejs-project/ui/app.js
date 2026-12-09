@@ -504,6 +504,7 @@
     try { S.acc = await api('GET', '/api/access/scan'); if (!S.acc.running && S.acc.variants) S.accPick = new Set(S.acc.variants.map((v) => v.id)); render(); } catch { /* Квазар занят */ }
   }
   setInterval(loadAccess, 1000);
+  setInterval(async () => { if (S.tab !== 'find' || !S.udp || !S.udp.running) return; try { S.udp = await api('GET', '/api/access/udp'); render(); } catch { /* занят */ } }, 1000);
   function findTab() {
     const a = S.acc || { running: false, lines: [], variants: [] };
     if (!S.accForm) S.accForm = { host: '', port: '22', username: 'root', password: '', name: '', remember: true };
@@ -524,6 +525,13 @@
         el('div', { class: 'row' }, a.running ? el('span', { class: 'mid', text: 'Ищу… ' + a.lines.filter((l) => /^\s{2}/.test(l)).length + ' проверок' }) : btn(a.lines.length ? 'Искать снова' : 'Начать поиск', () => act('accscan', async () => { S.acc = await api('POST', '/api/access/scan'); }), 'primary'),
           a.text ? btn('Скопировать отчёт', async () => { try { await navigator.clipboard.writeText(a.text); toast('Отчёт скопирован'); } catch { toast('Не получилось скопировать', true); } }) : null)),
       a.lines.length ? el('div', { class: 'card' }, el('pre', { class: 'diag-out', 'data-log': 'acc', text: a.lines.join('\n') })) : null,
+      el('div', { class: 'card' },
+        el('h2', { text: 'Проверить UDP до моего сервера' }),
+        el('div', { class: 'note', text: 'Решающая проверка для белых списков: проходит ли UDP (порт 53 — как DNS, 123, 443, 500, 4500, 3478…) до ТВОЕГО сервера. Квазар на 3 минуты ставит на сервер маленький отражатель (python3), шлёт пакеты и снимает его. Ничего на сервере не меняется, занятые порты пропускаются. Если доступ к серверу сохранён — пароль не нужен.' }),
+        el('div', { class: 'grid2' }, inp('host', 'IP сервера', 'text', '203.0.113.5'), inp('port', 'Порт SSH', 'number', '22'), inp('username', 'Пользователь', 'text', 'root'), inp('password', 'Пароль (если не сохранён)', 'password')),
+        el('div', { class: 'row' }, S.udp && S.udp.running ? el('span', { class: 'mid', text: 'Проверяю UDP…' }) : btn('Проверить UDP до моего сервера', () => act('udpchk', async () => { S.udp = await api('POST', '/api/access/udp', { host: f.host.trim(), port: Number(f.port) || 22, username: f.username.trim() || 'root', password: f.password || undefined }); })),
+          S.udp && S.udp.text ? btn('Скопировать', async () => { try { await navigator.clipboard.writeText(S.udp.text.split(f.host.trim()).join('СЕРВЕР')); toast('Скопировано'); } catch { toast('Не получилось скопировать', true); } }) : null),
+        S.udp && S.udp.lines && S.udp.lines.length ? el('pre', { class: 'diag-out', 'data-log': 'udp', text: S.udp.lines.join('\n') }) : null),
       !a.running && a.variants && a.variants.length ? el('div', { class: 'card good' },
         el('h2', { text: 'Найдено — добавить сервер' }),
         ...a.variants.map((v) => el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: S.accPick && S.accPick.has(v.id) ? true : null, onchange: (e) => { if (e.target.checked) S.accPick.add(v.id); else S.accPick.delete(v.id); render(); } }), ' ', el('b', { text: v.title }), el('span', { class: 'muted', text: ' — ' + v.why }))),
