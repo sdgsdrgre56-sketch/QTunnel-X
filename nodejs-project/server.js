@@ -252,7 +252,7 @@ function createApp({ dataDir, appDir = __dirname, token, core, pollMs = 1000, sy
       return { running: true, apps };
     },
     // «Диагностика»: где обрывается путь до интернета и до своего сервера (отчёт копируется и пересылается)
-    'POST /api/diag': async ({ host, hideIp = true, deep = true, carriers = false } = {}) => {
+    'POST /api/diag': async ({ host, hideIp = true, deep = true, scan = false, carriers = false } = {}) => {
       if (diagJob.running) throw new Error('Диагностика уже идёт');
       if (carriers) {
         diagJob = { running: true, lines: [], text: '', at: Date.now(), kind: 'carriers' };
@@ -271,7 +271,7 @@ function createApp({ dataDir, appDir = __dirname, token, core, pollMs = 1000, sy
       }
       diagJob = { running: true, lines: [], text: '', at: Date.now() };
       const job = diagJob;
-      (deps.runDiag || DIAG.runDiag)({ server, hideIp: hideIp !== false, deep: deep !== false, vpnOn: kore.state.running }, { urlTest: (x) => urlTest(x, { deep: true }), onLine: (l) => job.lines.push(l) })
+      (deps.runDiag || DIAG.runDiag)({ server, hideIp: hideIp !== false, deep: deep !== false, scan: !!scan, vpnOn: kore.state.running }, { urlTest: (x) => urlTest(x, { deep: true }), onLine: (l) => job.lines.push(l) })
         .then((r) => { job.text = r.text; })
         .catch((e) => { job.lines.push('Диагностика оборвалась: ' + e.message); job.text = job.lines.join('\n'); })
         .finally(() => { job.running = false; });

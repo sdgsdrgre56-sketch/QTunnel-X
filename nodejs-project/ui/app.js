@@ -509,7 +509,7 @@
     if (S.diagHost === undefined) S.diagHost = (st.core.running && (st.servers.find((x) => x.id === st.core.itemId) || {}).host) || (groups[0] ? groups[0].host : '');
     if (S.diagHide === undefined) S.diagHide = true;
     const d = S.diag || { running: false, lines: [], text: '' };
-    const start = () => act('diag', async () => { S.diag = await api('POST', '/api/diag', { host: S.diagHost || undefined, hideIp: S.diagHide, deep: S.diagDeep !== false }); });
+    const start = () => act('diag', async () => { S.diag = await api('POST', '/api/diag', { host: S.diagHost || undefined, hideIp: S.diagHide, deep: S.diagDeep !== false, scan: !!S.diagScan }); });
     return [
       el('div', { class: 'card' },
         el('h2', { text: 'Диагностика сети' }),
@@ -521,9 +521,11 @@
             groups.map((g) => el('option', { value: g.host, selected: S.diagHost === g.host ? true : null, text: `${g.name} (${g.list.length})` })))),
         el('div', { class: 'row' },
           el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: S.diagHide ? true : null, onchange: (e) => { S.diagHide = e.target.checked; } }), ' скрыть IP сервера в отчёте'),
-          el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: S.diagDeep !== false ? true : null, onchange: (e) => { S.diagDeep = e.target.checked; } }), ' проверить каждый протокол скачиванием')),
+          el('label', { class: 'check' }, el('input', { type: 'checkbox', checked: S.diagDeep !== false ? true : null, onchange: (e) => { S.diagDeep = e.target.checked; } }), ' проверить каждый протокол скачиванием'),
+          el('label', { class: 'check', title: 'Перебирает 44 порта до сервера и 26 имён сайтов (SNI): какие порты провайдер пропускает и под какой сайт маскироваться. Ещё 1–2 минуты.' }, el('input', { type: 'checkbox', checked: S.diagScan ? true : null, onchange: (e) => { S.diagScan = e.target.checked; } }), ' автоподбор: порты и сайты маскировки')),
         el('div', { class: 'row' },
           d.running ? el('span', { class: 'mid', text: 'Проверяю… ' + d.lines.filter((l) => /^\s{2}/.test(l)).length + ' проверок' }) : btn('Запустить диагностику', start, 'primary'),
+          d.running ? null : btn('Пробы каналов: UDP, DNS, DoH', () => act('carriers', async () => { S.diag = await api('POST', '/api/diag', { carriers: true }); }), '', { title: 'Что живо у провайдера, кроме обычного HTTPS: исходящий UDP (звонки, QUIC), DNS-рекурсия (DNS-туннель), прямой DNS на 53, DNS через HTTPS. На живом канале строим скрытый транспорт.' }),
           d.text ? btn('Скопировать отчёт', async () => { try { await navigator.clipboard.writeText(d.text); toast('Отчёт скопирован — пришли его'); } catch { toast('Не получилось скопировать: выдели текст отчёта вручную', true); } }) : null),
         st.core.running ? el('div', { class: 'note mid', text: 'VPN сейчас включён. Проверки идут мимо него, но для точного результата лучше нажать «Стоп».' }) : null),
       d.lines.length ? el('div', { class: 'card' }, el('pre', { class: 'diag-out', 'data-log': 'diag', text: d.lines.join('\n') })) : null,

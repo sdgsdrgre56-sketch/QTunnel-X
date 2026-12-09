@@ -12,6 +12,13 @@ const SNI_TRY = ['ya.ru', 'vk.com', 'rutube.ru', 'www.google.com', 'www.apple.co
 // Большие файлы для проверки «заморозки» (ТСПУ замирают долгие соединения за рубеж после 15–20 КБ)
 const DL_WORLD = 'https://speed.cloudflare.com/__down?bytes=262144';
 const DL_RU = 'https://yastatic.net/jquery/3.3.1/jquery.min.js';
+// Автоподбор: порты, которые провайдеры обычно пропускают (веб, почта, звонки, игры, DNS поверх TLS) и высокие
+const SCAN_PORTS = [443, 80, 8443, 8080, 2053, 2083, 2087, 2096, 8880, 2052, 2082, 2086, 2095, 53, 853, 993, 995, 465, 587, 143, 110, 25,
+  5222, 5223, 3478, 5349, 1935, 3389, 1194, 1723, 500, 4500, 7844, 9443, 10443, 8000, 8888, 25565, 27015, 20000, 30000, 40000, 50000, 60000];
+// Автоподбор SNI: российские сайты из белых списков и крупные зарубежные
+const SCAN_SNI = ['ya.ru', 'yandex.ru', 'dzen.ru', 'vk.com', 'vk.ru', 'mail.ru', 'ok.ru', 'rutube.ru', 'www.gosuslugi.ru', 'sberbank.ru', 'www.tbank.ru',
+  'www.ozon.ru', 'www.wildberries.ru', 'avito.ru', 'www.kinopoisk.ru', 'music.yandex.ru', 'max.ru', 'www.google.com', 'www.microsoft.com', 'www.apple.com',
+  'www.cloudflare.com', 'github.com', 'dl.google.com', 'www.amazon.com', 'www.samsung.com', 'speedtest.net'];
 const TLS_PROTOS = new Set(['vless', 'trojan', 'anytls', 'http', 'naive', 'photon', 'antohin', 'nova', 'nova2', 'shadowtls', 'brook', 'restls', 'snell', 'tlsmirror']);
 const UDP_PROTOS = new Set(['hysteria2', 'tuic', 'juicity', 'shadowquic', 'warp']);
 
@@ -91,6 +98,42 @@ const okSite = (r) => !!(r.tls && r.tls.ok);
 const fmtSite = (r) => `  ${r.host.padEnd(18)} ` + (!r.dns.ok ? 'DNS ✗ ' + r.dns.err
   : `DNS ${r.dns.ms} мс → ${r.dns.ip} · TCP ${r.tcp.ok ? r.tcp.ms + ' мс' : '✗ ' + r.tcp.err}` + (r.tls ? ` · TLS ${r.tls.ok ? r.tls.ms + ' мс' : '✗ ' + r.tls.err}` : ''));
 
+// Автоподбор: какие порты до сервера доходят и какие имена сайтов (SNI) пропускают.
+// «Отказ» (RST от сервера) — путь открыт, просто на порту ничего нет: туда можно перенести протокол. «Тишина» — порт режут по дороге.
+async function autoScan(srv, d, say, verdict) {
+  const dn = await d.dns(srv.host); if (!dn.ok) return;
+  const ip = dn.ip, own = (srv.items || []).filter((x) => x.port && !UDP_PROTOS.has(x.proto));
+  const ports = [...new Set([...SCAN_PORTS, ...own.map((x) => x.port)])];
+  say(''); say(`6) Автоподбор: ${ports.length} портов до сервера (✓ открыт · ↩ отказ, но пакеты доходят · ✗ тишина)`);
+  const res = await pool(ports, 8, async (p) => [p, await d.tcp(ip, p, 3500)]);
+  const open = [], refused = [], silent = [];
+  for (const [p, r] of res) { if (r.ok) open.push(p); else if (/отказ/.test(r.err)) refused.push(p); else silent.push(p); }
+  say(`  ✓ открыты (там что-то работает): ${open.join(', ') || 'нет'}`);
+  say(`  ↩ доходят, но пусто (сюда можно перенести протокол): ${refused.join(', ') || 'нет'}`);
+  say(`  ✗ глушатся по дороге: ${silent.join(', ') || 'нет'}`);
+  const reach = [...open, ...refused];
+  if (!reach.length) { verdict.push('Автоподбор: до сервера не доходит ни один из ' + ports.length + ' портов — IP сервера закрыт целиком. Нужен другой IP (у хостера) или мост.'); return; }
+  const badOwn = own.filter((x) => silent.includes(x.port));
+  if (badOwn.length) {
+    const free = refused.filter((p) => p >= 1024 || [443, 8443, 2053, 2083, 2087, 2096].includes(p));
+    verdict.push(`Автоподбор: порты протоколов ${badOwn.map((x) => `${x.label || x.proto} (${x.port})`).join(', ')} глушатся. ` +
+      (free.length ? `Доходят и свободны: ${free.slice(0, 8).join(', ')} — перенеси туда («Мои серверы» → порт протокола → ✓, или «Авто»).` : 'Свободных проходящих портов не нашлось.'));
+  }
+  if (silent.length && reach.length && silent.length > reach.length) verdict.push(`Автоподбор: проходит мало портов (${reach.length} из ${ports.length}) — провайдер пропускает только избранные: ${reach.slice(0, 10).join(', ')}.`);
+  // SNI на открытом TLS-порту сервера (на порту с маскировкой Reality сервер отвечает сертификатом настоящего сайта)
+  const tlsItem = own.find((x) => TLS_PROTOS.has(x.proto) && open.includes(x.port));
+  if (!tlsItem) { say('  SNI: нет открытого TLS-порта на сервере — перебор имён сайтов пропущен'); return; }
+  say(`  SNI на порту ${tlsItem.port} (${tlsItem.label || tlsItem.proto}), ${SCAN_SNI.length} имён:`);
+  const sres = await pool(SCAN_SNI, 4, async (sni) => [sni, await d.tls(ip, tlsItem.port, sni, 6000)]);
+  const pass = sres.filter(([, r]) => r.ok).map(([s]) => s), cut = sres.filter(([, r]) => !r.ok);
+  say(`  ✓ проходят: ${pass.join(', ') || 'нет'}`);
+  if (cut.length) say(`  ✗ режутся: ${cut.map(([s, r]) => `${s} (${r.err})`).join(', ')}`);
+  if (pass.length && cut.length) {
+    const ru = pass.filter((s) => /\.ru$|^vk\.com$|^ya\.ru$/.test(s));
+    verdict.push(`Автоподбор SNI: проходят ${pass.slice(0, 8).join(', ')}${ru.length ? `; российские из них: ${ru.slice(0, 6).join(', ')}` : ''}. Возьми маскировку из этого списка («Мои серверы» → маскировка → ✓).`);
+  } else if (!pass.length) verdict.push('Автоподбор SNI: на открытом порту сервера не прошло ни одно имя сайта — режут сам TLS к этому адресу.');
+}
+
 async function pool(list, n, fn) { const q = list.slice(), out = new Array(list.length); let i = 0; await Promise.all(Array.from({ length: Math.min(n, q.length) }, async () => { while (i < list.length) { const k = i++; out[k] = await fn(list[k]); } })); return out; }
 
 /**
@@ -162,8 +205,9 @@ async function runDiag(opts = {}, deps0 = {}) {
       else verdict.push('Ни один протокол этого сервера сейчас не пропускает трафик.');
     }
   }
+  if (srv && srv.host && opts.scan) await autoScan(srv, d, say, verdict);
   say(''); say('Итог:'); (verdict.length ? verdict : ['Явных проблем не видно.']).forEach((v) => say('  • ' + v));
   return { lines, verdict: verdict.map(mask), text: lines.join('\n') };
 }
 
-module.exports = { runDiag, why, download, tlsTry, tcpTry, dnsLookup, RU_SITES, WORLD_SITES, SNI_TRY };
+module.exports = { SCAN_PORTS, SCAN_SNI, autoScan, runDiag, why, download, tlsTry, tcpTry, dnsLookup, RU_SITES, WORLD_SITES, SNI_TRY };
