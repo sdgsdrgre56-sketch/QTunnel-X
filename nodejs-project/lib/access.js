@@ -163,8 +163,24 @@ async function findAccess(deps0 = {}) {
   const froze = !!dl.froze;
 
   // 6. DNS-рекурсия
-  const rec = await d.dnsRecursion(crypto.randomBytes(6).toString('hex') + '.quasar-probe.net');
-  say(''); say(`6) DNS-рекурсия (запасной DNS-туннель): ${rec.ok ? '✓ работает' : '✗ нет' + (rec.err ? ' — ' + rec.err : '')}`);
+  // 6. DNS-туннель через разрешённый DNS (Яндекс): он сам ходит к чужим DNS-серверам — значит, донесёт запросы и до твоего сервера.
+  //    Проверяем прямыми запросами (на Android системный DNS из Node не виден — раньше это давало ложное «нет»)
+  say(''); say('6) DNS-туннель через Яндекс DNS (77.88.8.8)');
+  const YA = '77.88.8.8', rid = () => crypto.randomInt(1, 65535);
+  const q1 = rid(), r1 = await d.udp(YA, 53, C.buildDns(crypto.randomBytes(5).toString('hex') + '.google.com', q1), 3500);
+  const rc1 = r1.ok ? C.dnsRcode(r1.reply, q1) : null;
+  const recYa = rc1 === 3 || rc1 === 0;
+  say(`  пересылает запросы к чужим доменам (рекурсия)   ${recYa ? '✓ ' + r1.ms + ' мс' : '✗ ' + (r1.ok ? 'код ответа ' + rc1 : r1.err || 'тишина')}`);
+  const q2 = rid(), r2 = await d.udp(YA, 53, C.buildDns('google.com', q2), 3500);
+  const txtLen = r2.ok && C.dnsRcode(r2.reply, q2) === 0 ? r2.reply.length : 0, tc = !!(r2.ok && r2.reply.length > 2 && (r2.reply[2] & 0x02));
+  say(`  длинные TXT-ответы (нужны туннелю)              ${txtLen ? '✓ ' + txtLen + ' байт' + (tc ? ' (обрезан, туннель пойдёт мелкими кусками)' : '') : '✗ ' + (r2.err || 'нет ответа')}`);
+  const dot = await d.tls(YA, 853, 'common.dot.dns.yandex.net', 5000);
+  say(`  DNS поверх TLS (853) — быстрее и незаметнее     ${dot.ok ? '✓ ' + dot.ms + ' мс' : '✗ ' + dot.err}`);
+  const dohH = await d.dns('common.dot.dns.yandex.net');
+  const doh = dohH.ok ? await d.tls(dohH.ip, 443, 'common.dot.dns.yandex.net', 5000) : { ok: false, err: dohH.err };
+  say(`  DNS поверх HTTPS (443)                          ${doh.ok ? '✓ ' + doh.ms + ' мс' : '✗ ' + doh.err}`);
+  const rec = { ok: recYa && !!txtLen };
+  const dnsVia = !rec.ok ? null : doh.ok ? 'doh' : dot.ok ? 'dot' : 'udp';
 
   // 7. Порт 53: настоящая дыра или провайдер перехватывает весь DNS и отвечает сам
   say(''); say('7) Порт 53 наружу: дыра или перехват');
@@ -183,7 +199,7 @@ async function findAccess(deps0 = {}) {
   const hole53 = !hijack && foreign53 >= 2;
 
   if (dnsBroken) say('\nВнимание: DNS не отвечает или подменён — часть проверок шла по запасным адресам (1.1.1.1, Яндекс)');
-  const found = { hijack53: hijack, hole53, foreign53, tcp53: !!t53.ok, dnsBroken, tcp: tcpOk, sniForeign, sniRu: sniRuAddr, udp443: !!udp443, udpStun: !!udpStun, dns: !!rec.ok, froze, foreign: !!foreign.ok, ru: !!ru.ok };
+  const found = { dnsVia, dnsYa: rec.ok, hijack53: hijack, hole53, foreign53, tcp53: !!t53.ok, dnsBroken, tcp: tcpOk, sniForeign, sniRu: sniRuAddr, udp443: !!udp443, udpStun: !!udpStun, dns: !!rec.ok, froze, foreign: !!foreign.ok, ru: !!ru.ok };
   const variants = buildVariants(found);
   say(''); say('Итог:');
   if (!found.foreign && found.ru) say('  • Зарубежные адреса закрыты, российские открыты — БЕЛЫЕ СПИСКИ по IP. Напрямую к зарубежному серверу не выйти: нужен сервер с российским IP из разрешённых (мост).');
@@ -192,7 +208,8 @@ async function findAccess(deps0 = {}) {
   if (hijack) say('  • Порт 53 провайдер перехватывает: ответ «от 1.1.1.1» на самом деле от его DNS. Через порт 53 наружу не выйти.');
   else if (hole53) say(`  • ЗАЦЕПКА: UDP 53 доходит до ${foreign53} зарубежных DNS-серверов без перехвата. Возможно, порт 53 открыт к ЛЮБОМУ адресу — тогда туннель на UDP 53 до твоего сервера пройдёт. Проверь кнопкой «Проверить UDP до моего сервера» ниже.`);
   else if (foreign53) say('  • UDP 53 проходит только до отдельных зарубежных DNS (их адреса в белом списке) — к своему серверу так не выйти.');
-  if (found.dns && !found.foreign) say('  • DNS-рекурсия жива — теоретически остаётся DNS-туннель через свой домен (медленно, только текст и мессенджеры).');
+  if (found.dnsYa && !found.foreign) say(`  • РАБОЧИЙ ПУТЬ: DNS-туннель через Яндекс DNS (${{ doh: 'DNS поверх HTTPS', dot: 'DNS поверх TLS', udp: 'обычный DNS, UDP 53' }[dnsVia]}). Нужен свой домен и сервер; скорость 10–50 КБ/с — мессенджеры, почта, текст. Кнопка «Поставить DNS-туннель» ниже.`);
+  else if (found.dns && !found.foreign) say('  • DNS-рекурсия жива — теоретически остаётся DNS-туннель через свой домен (медленно, только текст и мессенджеры).');
   if (variants.length) { say(`  • Найдено вариантов: ${variants.length}. Нажми «Добавить сервер» — протоколы встанут ровно на эти порты и с этой маскировкой:`); variants.forEach((v, i) => say(`    ${i + 1}. ${v.title} — ${v.why}`)); }
   else say('  • Рабочих вариантов для прямого подключения не найдено.');
   return { lines, text: lines.join('\n'), found, variants };

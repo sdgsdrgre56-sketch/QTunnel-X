@@ -6,7 +6,7 @@ const A = require('../lib/access');
 const D = require('../lib/diag');
 
 const IP = { 'ya.ru': '87.250.250.242', 'www.cloudflare.com': '104.16.1.1', 'portquiz.net': '35.180.1.1', 'open.zorinaq.com': '1.2.3.4', 'www.google.com': '142.250.1.1', 'cloudflare-quic.com': '104.16.2.2', 'stun.cloudflare.com': '162.159.1.1', 'stun.l.google.com': '74.125.1.1', '1.1.1.1': '1.1.1.1' };
-function fake({ foreign = true, tcp = [80, 443, 8443, 2053, 30000], sniCut = [], udp443 = true, stun = true, froze = false, portquiz = true } = {}) {
+function fake({ yandex = true, foreign = true, tcp = [80, 443, 8443, 2053, 30000], sniCut = [], udp443 = true, stun = true, froze = false, portquiz = true } = {}) {
   return {
     now: () => new Date(2026, 11, 9),
     dns: async (h) => (IP[h] ? { ok: true, ms: 3, ip: IP[h] } : { ok: false, err: 'DNS: имя не найдено' }),
@@ -17,6 +17,11 @@ function fake({ foreign = true, tcp = [80, 443, 8443, 2053, 30000], sniCut = [],
       return sniCut.includes(sni) ? { ok: false, err: D.why({ code: 'ECONNRESET' }) } : { ok: true, ms: 40 };
     },
     udp: async (ip, port, buf) => {
+      if (ip === '77.88.8.8' && port === 53 && yandex) {   // Яндекс DNS отвечает и при белых списках
+        const r = Buffer.alloc(300); buf.copy(r, 0, 0, 2); r[2] = 0x81; r[3] = /google\.com/.test(buf.toString('latin1')) && buf[12] !== 6 ? 0x83 : 0x80;
+        if (buf[12] === 6) r[3] = 0x80;   // «google.com» (первая метка длиной 6) — есть, остальное — нет такого
+        return { ok: true, ms: 120, reply: r };
+      }
       if (!foreign) return { ok: false, err: 'нет ответа (тишина)' };
       if (port === 443 && udp443) { const r = Buffer.alloc(16); r[0] = 0x80; r.writeUInt32BE(0, 1); return { ok: true, ms: 30, reply: r }; }
       if ((port === 3478 || port === 19302) && stun) {
@@ -51,7 +56,10 @@ test('поиск доступа: белые списки — вариантов 
   const wl = await A.findAccess(fake({ foreign: false }));
   assert.equal(wl.variants.length, 0);
   assert.match(wl.text, /БЕЛЫЕ СПИСКИ по IP/);
-  assert.match(wl.text, /DNS-туннель/);
+  assert.match(wl.text, /РАБОЧИЙ ПУТЬ: DNS-туннель через Яндекс DNS/);
+  assert.ok(wl.found.dnsYa);
+  const none = await A.findAccess(fake({ foreign: false, yandex: false }));
+  assert.ok(!none.found.dnsYa); assert.ok(!/РАБОЧИЙ ПУТЬ/.test(none.text));
   const fz = await A.findAccess(fake({ froze: true, udp443: false }));
   assert.ok(fz.variants.some((v) => v.id === 'multi'));
   const st = fz.variants.find((v) => v.id === 'udpstun'); assert.equal(st.ports.hysteria2, 3478);
