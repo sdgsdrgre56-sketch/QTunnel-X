@@ -56,7 +56,7 @@ test('поиск доступа: белые списки — вариантов 
   const wl = await A.findAccess(fake({ foreign: false }));
   assert.equal(wl.variants.length, 0);
   assert.match(wl.text, /БЕЛЫЕ СПИСКИ по IP/);
-  assert.match(wl.text, /РАБОЧИЙ ПУТЬ: DNS-туннель через Яндекс DNS/);
+  assert.match(wl.text, /РАБОЧИЙ ПУТЬ: DNS-туннель через Яндекс \(обычный DNS, UDP 53\)/);
   assert.ok(wl.found.dnsYa);
   const none = await A.findAccess(fake({ foreign: false, yandex: false }));
   assert.ok(!none.found.dnsYa); assert.ok(!/РАБОЧИЙ ПУТЬ/.test(none.text));
@@ -91,4 +91,17 @@ test('полный перебор: все 65 535 портов, открытые 
   assert.match(r.text, /полный перебор: ✓ открыто 2: 443, 47123 · ↩ отказ 32766 · ✗ тишина 32767/);
   assert.ok(r.found.tcp.includes(47123));
   assert.ok(lines.some((l) => /… 65000 из 65535/.test(l)));
+});
+
+test('DNS-туннель: из разрешённых DNS выбирается зашифрованный (DNS поверх TLS), если он проходит', async () => {
+  const base = fake({ foreign: false });
+  const reply = (buf) => { const r = Buffer.alloc(300); buf.copy(r, 0, 0, 2); r[2] = 0x81; r[3] = buf[12] === 6 ? 0x80 : 0x83; return r; };
+  const r = await A.findAccess({ ...base,
+    udp: async (ip, port, buf) => (port === 53 && ['77.88.8.8', '1.1.1.1'].includes(ip) ? { ok: true, ms: 90, reply: reply(buf) } : { ok: false, err: 'тишина' }),
+    tls: async (ip, port, sni) => (ip === '87.250.250.242' || (ip === '1.1.1.1' && port === 853) ? { ok: true, ms: 50 } : { ok: false, err: D.why('timeout') }),
+    tcp: async () => ({ ok: false, err: 'тишина' }) });
+  assert.equal(r.found.dnsVia, 'dot:1.1.1.1:853');
+  assert.ok(r.found.dnsVias.includes('udp:77.88.8.8:53') && r.found.dnsVias.includes('udp:1.1.1.1:53'));
+  assert.match(r.text, /лучший путь для туннеля: Cloudflare — dot:1\.1\.1\.1:853 \(зашифровано/);
+  assert.match(r.text, /РАБОЧИЙ ПУТЬ: DNS-туннель через Cloudflare \(DNS поверх TLS — зашифрованный\)/);
 });

@@ -90,7 +90,10 @@ jobs:
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
           set -e
-          git clone --depth 1 https://www.bamsoftware.com/git/dnstt.git /tmp/dnstt || git clone --depth 1 https://github.com/net4people/dnstt.git /tmp/dnstt || { echo "::warning::исходники dnstt не скачались — DNS-туннель в этой сборке без клиента"; exit 0; }
+          # у автора «тупой» HTTP-git: без --depth. Запасной путь — тот же модуль через прокси Go-модулей
+          git clone https://www.bamsoftware.com/git/dnstt.git /tmp/dnstt || {
+            M=$(cd /tmp && go mod download -json www.bamsoftware.com/git/dnstt.git@latest | python3 -c "import json,sys;print(json.load(sys.stdin)['Dir'])") && cp -r "$M" /tmp/dnstt && chmod -R u+w /tmp/dnstt
+          } || { echo "::error::исходники dnstt не скачались"; exit 1; }
           cd /tmp/dnstt
           mkdir -p "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a" /tmp/dnstt-out
           (cd dnstt-client && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o "$GITHUB_WORKSPACE/app/src/main/jniLibs/arm64-v8a/libdnsttclient.so" .)
