@@ -83,8 +83,10 @@ test('автоподбор: находит порты, до которых до�
   assert.match(r.text, /✓ открыты \(там что-то работает\): 443, 8443/);
   assert.match(r.text, /↩ доходят, но пусто .*: 2053, 993, 30000/);
   assert.match(r.text, /порты протоколов Trojan \(8446\), Нова \(8470\) глушатся\. Доходят и свободны: 2053, 30000/);
-  assert.match(r.text, /Автоподбор SNI: проходят ya\.ru, yandex\.ru/);
-  assert.match(r.text, /российские из них: ya\.ru/);
+  assert.match(r.text, /Автоподбор SNI: проходят \d+ российских и 0 зарубежных имён; российские: ya\.ru, yandex\.ru/);
+  assert.match(r.text, /✓ проходят российские \(\d+ из \d+\): ya\.ru/);
+  assert.ok(D.SCAN_SNI_RU.length >= 60 && D.SCAN_SNI_RU.includes('rutube.ru') && D.SCAN_SNI_RU.includes('www.gosuslugi.ru'));
+  assert.equal(new Set(D.SCAN_SNI).size, D.SCAN_SNI.length, 'без повторов');
   // IP закрыт целиком
   const dead = await D.runDiag({ server: srv, deep: false, scan: true }, { ...n, tcp: async (ip, p) => (ip === '203.0.113.50' ? { ok: false, err: D.why('timeout') } : n.tcp(ip, p)) });
   assert.match(dead.text, /IP сервера закрыт целиком/);

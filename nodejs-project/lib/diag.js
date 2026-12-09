@@ -15,10 +15,20 @@ const DL_RU = 'https://yastatic.net/jquery/3.3.1/jquery.min.js';
 // Автоподбор: порты, которые провайдеры обычно пропускают (веб, почта, звонки, игры, DNS поверх TLS) и высокие
 const SCAN_PORTS = [443, 80, 8443, 8080, 2053, 2083, 2087, 2096, 8880, 2052, 2082, 2086, 2095, 53, 853, 993, 995, 465, 587, 143, 110, 25,
   5222, 5223, 3478, 5349, 1935, 3389, 1194, 1723, 500, 4500, 7844, 9443, 10443, 8000, 8888, 25565, 27015, 20000, 30000, 40000, 50000, 60000];
-// Автоподбор SNI: российские сайты из белых списков и крупные зарубежные
-const SCAN_SNI = ['ya.ru', 'yandex.ru', 'dzen.ru', 'vk.com', 'vk.ru', 'mail.ru', 'ok.ru', 'rutube.ru', 'www.gosuslugi.ru', 'sberbank.ru', 'www.tbank.ru',
-  'www.ozon.ru', 'www.wildberries.ru', 'avito.ru', 'www.kinopoisk.ru', 'music.yandex.ru', 'max.ru', 'www.google.com', 'www.microsoft.com', 'www.apple.com',
-  'www.cloudflare.com', 'github.com', 'dl.google.com', 'www.amazon.com', 'www.samsung.com', 'speedtest.net'];
+// Автоподбор SNI: российские сайты, которые обычно открыты и при белых списках (поиск, соцсети, видео, банки, госуслуги,
+// магазины, операторы, новости, CDN этих сервисов), и крупные зарубежные — для сравнения
+const SCAN_SNI_RU = [
+  'ya.ru', 'yandex.ru', 'dzen.ru', 'yastatic.net', 'market.yandex.ru', 'music.yandex.ru', 'eda.yandex.ru', 'taxi.yandex.ru', 'disk.yandex.ru', 'cloud.yandex.ru', 'www.kinopoisk.ru',
+  'vk.com', 'vk.ru', 'vkvideo.ru', 'st.vk.com', 'userapi.com', 'stats.vk-portal.net', 'mail.ru', 'e.mail.ru', 'ok.ru', 'max.ru',
+  'rutube.ru', 'smotrim.ru', 'www.1tv.ru', 'www.ntv.ru', 'www.ivi.ru', 'okko.tv', 'premier.one',
+  'www.gosuslugi.ru', 'www.nalog.gov.ru', 'www.mos.ru', 'kremlin.ru', 'government.ru', 'www.cbr.ru', 'www.pochta.ru', 'www.rzd.ru',
+  'www.sberbank.ru', 'online.sberbank.ru', 'www.tbank.ru', 'www.vtb.ru', 'alfabank.ru', 'www.gazprombank.ru', 'www.raiffeisen.ru',
+  'www.ozon.ru', 'www.wildberries.ru', 'avito.ru', 'www.dns-shop.ru', 'www.mvideo.ru', 'www.citilink.ru', 'www.lamoda.ru', 'www.cian.ru', 'auto.ru', 'hh.ru', '2gis.ru',
+  'www.mts.ru', 'www.megafon.ru', 'beeline.ru', 't2.ru', 'www.rt.ru',
+  'ria.ru', 'tass.ru', 'www.rbc.ru', 'lenta.ru', 'www.kp.ru'];
+const SCAN_SNI_WORLD = ['www.google.com', 'www.microsoft.com', 'www.apple.com', 'www.cloudflare.com', 'github.com', 'dl.google.com', 'www.amazon.com', 'www.samsung.com', 'speedtest.net'];
+const SCAN_SNI = [...SCAN_SNI_RU, ...SCAN_SNI_WORLD];
+const RU_SET = new Set(SCAN_SNI_RU);
 const TLS_PROTOS = new Set(['vless', 'trojan', 'anytls', 'http', 'naive', 'photon', 'antohin', 'nova', 'nova2', 'shadowtls', 'brook', 'restls', 'snell', 'tlsmirror']);
 const UDP_PROTOS = new Set(['hysteria2', 'tuic', 'juicity', 'shadowquic', 'warp']);
 
@@ -124,13 +134,14 @@ async function autoScan(srv, d, say, verdict) {
   const tlsItem = own.find((x) => TLS_PROTOS.has(x.proto) && open.includes(x.port));
   if (!tlsItem) { say('  SNI: нет открытого TLS-порта на сервере — перебор имён сайтов пропущен'); return; }
   say(`  SNI на порту ${tlsItem.port} (${tlsItem.label || tlsItem.proto}), ${SCAN_SNI.length} имён:`);
-  const sres = await pool(SCAN_SNI, 4, async (sni) => [sni, await d.tls(ip, tlsItem.port, sni, 6000)]);
+  const sres = await pool(SCAN_SNI, 6, async (sni) => [sni, await d.tls(ip, tlsItem.port, sni, 6000)]);
   const pass = sres.filter(([, r]) => r.ok).map(([s]) => s), cut = sres.filter(([, r]) => !r.ok);
-  say(`  ✓ проходят: ${pass.join(', ') || 'нет'}`);
+  const passRu = pass.filter((x) => RU_SET.has(x)), passW = pass.filter((x) => !RU_SET.has(x));
+  say(`  ✓ проходят российские (${passRu.length} из ${SCAN_SNI_RU.length}): ${passRu.join(', ') || 'нет'}`);
+  say(`  ✓ проходят зарубежные (${passW.length} из ${SCAN_SNI_WORLD.length}): ${passW.join(', ') || 'нет'}`);
   if (cut.length) say(`  ✗ режутся: ${cut.map(([s, r]) => `${s} (${r.err})`).join(', ')}`);
   if (pass.length && cut.length) {
-    const ru = pass.filter((s) => /\.ru$|^vk\.com$|^ya\.ru$/.test(s));
-    verdict.push(`Автоподбор SNI: проходят ${pass.slice(0, 8).join(', ')}${ru.length ? `; российские из них: ${ru.slice(0, 6).join(', ')}` : ''}. Возьми маскировку из этого списка («Мои серверы» → маскировка → ✓).`);
+    verdict.push(`Автоподбор SNI: проходят ${passRu.length} российских и ${passW.length} зарубежных имён` + (passRu.length ? `; российские: ${passRu.slice(0, 10).join(', ')}` : '') + (passW.length ? `; зарубежные: ${passW.slice(0, 5).join(', ')}` : '') + '. Возьми маскировку из этого списка («Мои серверы» → маскировка → ✓).');
   } else if (!pass.length) verdict.push('Автоподбор SNI: на открытом порту сервера не прошло ни одно имя сайта — режут сам TLS к этому адресу.');
 }
 
@@ -210,4 +221,4 @@ async function runDiag(opts = {}, deps0 = {}) {
   return { lines, verdict: verdict.map(mask), text: lines.join('\n') };
 }
 
-module.exports = { SCAN_PORTS, SCAN_SNI, autoScan, runDiag, why, download, tlsTry, tcpTry, dnsLookup, RU_SITES, WORLD_SITES, SNI_TRY };
+module.exports = { SCAN_PORTS, SCAN_SNI, SCAN_SNI_RU, SCAN_SNI_WORLD, autoScan, runDiag, why, download, tlsTry, tcpTry, dnsLookup, RU_SITES, WORLD_SITES, SNI_TRY };
