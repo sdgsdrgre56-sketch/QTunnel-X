@@ -60,6 +60,22 @@ function quicProbe() {
 }
 const quicVn = (msg) => !!(msg && msg.length >= 7 && (msg[0] & 0x80) && msg.readUInt32BE(1) === 0);
 
+// Все 65 535 TCP-портов до сервера «слушаю всё»: ✓ соединилось · ↩ отказ (отбивают) · ✗ тишина. Прогресс — каждые 5000 портов
+async function fullScan(tgt, d, say, tcpOk) {
+  say(`  полный перебор: все 65 535 портов до ${tgt.host} (2–6 минут)…`);
+  const ports = Array.from({ length: 65535 }, (_, i) => i + 1);
+  let done = 0, refused = 0, silent = 0; const open = [];
+  await pool(ports, d.fullConc || 300, async (p) => {
+    const r = await d.tcp(tgt.ip, p, d.fullTimeout || 2500);
+    if (r.ok) open.push(p); else if (/отказ/.test(r.err)) refused++; else silent++;
+    if (++done % 5000 === 0) say(`    … ${done} из 65535: открыто ${open.length}, отказ ${refused}, тишина ${silent}`);
+  });
+  open.sort((a, b) => a - b);
+  say(`  полный перебор: ✓ открыто ${open.length}${open.length ? ': ' + open.slice(0, 60).join(', ') + (open.length > 60 ? ' …' : '') : ''} · ↩ отказ ${refused} · ✗ тишина ${silent}`);
+  for (const p of open) if (!tcpOk.includes(p)) tcpOk.push(p);
+  return open;
+}
+
 async function pool(list, n, fn) { const out = new Array(list.length); let i = 0; await Promise.all(Array.from({ length: Math.min(n, list.length) }, async () => { while (i < list.length) { const k = i++; out[k] = await fn(list[k], k); } })); return out; }
 
 /**
@@ -98,8 +114,14 @@ async function findAccess(deps0 = {}) {
   for (const h of PORT_HOSTS) { const r = await d.dns(h); if (r.ok) { const t = await d.port(r.ip, 80); if (t.ok) { ph = { host: h, ip: r.ip }; break; } say(`  ${h}: ${t.err}`); } else say(`  ${h}: ${r.err}`); }
   const tcpOk = [], tcpBad = [];
   if (!ph) say('  ✗ ни один сервер «слушаю все порты» не доступен — проверяю порты по CDN Cloudflare');
+  // Полный перебор: все 65 535 портов. Даже если порт 80 у сервера «слушаю всё» закрыт — вдруг провайдер открыл какой-то другой
+  if (d.full) {
+    const tgt = ph || await (async () => { for (const h of PORT_HOSTS) { const r = await d.dns(h); if (r.ok) return { host: h, ip: r.ip }; } return null; })();
+    if (tgt) await fullScan(tgt, d, say, tcpOk);
+    else say('  полный перебор: адрес сервера «слушаю всё» не найден в DNS');
+  }
   const res = await pool(ph ? PORTS : [80, 443, 2052, 2053, 2082, 2083, 2086, 2087, 2095, 2096, 8080, 8443, 8880], 8, async (p) => [p, ph ? await d.port(ph.ip, p) : (wSite.ok ? await d.tls(wSite.ip, p, 'www.cloudflare.com') : { ok: false, err: 'нет адреса' })]);
-  for (const [p, r] of res) (r.ok ? tcpOk : tcpBad).push(p);
+  for (const [p, r] of res) { if (r.ok) { if (!tcpOk.includes(p)) tcpOk.push(p); } else if (!tcpOk.includes(p)) tcpBad.push(p); }
   say(`  ✓ проходят: ${tcpOk.join(', ') || 'нет'}`);
   if (tcpBad.length) say(`  ✗ режутся: ${tcpBad.join(', ')}`);
 

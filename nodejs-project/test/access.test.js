@@ -75,3 +75,12 @@ test('порт 53: перехват провайдером распознаёт�
   const hole = await A.findAccess({ ...base, udp: async (ip, port) => (port === 53 && real.includes(ip) ? { ok: true, ms: 40, reply: dnsReply() } : { ok: false, err: 'тишина' }), tcp: async () => ({ ok: false, err: 'тишина' }) });
   assert.ok(hole.found.hole53 && !hole.found.hijack53); assert.match(hole.text, /ЗАЦЕПКА: UDP 53 доходит до 3 зарубежных/);
 });
+
+test('полный перебор: все 65 535 портов, открытые попадают в найденные, прогресс пишется', async () => {
+  const lines = [];
+  const base = fake({ portquiz: false });
+  const r = await A.findAccess({ ...base, full: true, fullConc: 2000, tcp: async (ip, p) => (p === 47123 || p === 443 ? { ok: true, ms: 9 } : p % 2 ? { ok: false, err: D.why({ code: 'ECONNREFUSED' }) } : { ok: false, err: D.why('timeout') }), onLine: (l) => lines.push(l) });
+  assert.match(r.text, /полный перебор: ✓ открыто 2: 443, 47123 · ↩ отказ 32766 · ✗ тишина 32767/);
+  assert.ok(r.found.tcp.includes(47123));
+  assert.ok(lines.some((l) => /… 65000 из 65535/.test(l)));
+});
