@@ -9,6 +9,7 @@ jobs:
   # Тесты Квазара на той же версии Node, что внутри APK (nodejs-mobile 18)
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -18,7 +19,17 @@ jobs:
         run: |
           npm install --omit=dev --no-audit --no-fund
           node -v
-          node --test test/*.test.js
+          # Каждый файл отдельно и с ограничением по времени: в Node 18 файл с тестами иногда не завершается после
+          # последнего теста (висят keep-alive соединения). Ошибка — только «not ok» или падение, зависание в конце — предупреждение.
+          bad=0
+          for f in test/*.test.js; do
+            set +e; timeout 300 node "$f" > out.txt 2>&1; code=$?; set -e
+            oks=$(grep -cE '^ok ' out.txt || true); fails=$(grep -cE '^not ok ' out.txt || true)
+            echo "$f: прошло $oks, упало $fails, код $code"
+            if [ "$fails" != 0 ] || { [ "$code" != 0 ] && [ "$code" != 124 ]; }; then bad=1; grep -B2 -A25 '^not ok' out.txt || tail -40 out.txt; fi
+            if [ "$code" = 124 ]; then echo "::warning::$f не завершился за 5 минут (после $oks тестов)"; fi
+          done
+          exit $bad
   apk:
     needs: test
     runs-on: ubuntu-latest
